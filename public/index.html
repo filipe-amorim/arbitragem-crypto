@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cotação + Spread</title>
+  <style>
+    body { font-family: system-ui; background:#0f1115; color:#e6e6e6; padding:32px; }
+    table { border-collapse: collapse; min-width: 480px; }
+    td, th { padding: 10px 16px; border-bottom: 1px solid #2a2e37; text-align:left; }
+    .v { font-variant-numeric: tabular-nums; font-weight: 600; }
+    #status { color:#8b93a1; margin-top:12px; font-size:13px; }
+  </style>
+</head>
+<body>
+  <h2>Cotação em tempo real</h2>
+  <table>
+    <tr><th>Corretora</th><td class="v" id="exchange">-</td></tr>
+    <tr><th>Ativo</th><td class="v" id="symbol">-</td></tr>
+    <tr><th>Bid (venda)</th><td class="v" id="bid">-</td></tr>
+    <tr><th>Ask (compra)</th><td class="v" id="ask">-</td></tr>
+    <tr><th>Spread (abs)</th><td class="v" id="spreadAbs">-</td></tr>
+    <tr><th>Spread (%)</th><td class="v" id="spreadPct">-</td></tr>
+    <tr><th>Taxa taker (%)</th><td class="v" id="fee">-</td></tr>
+    <tr><th>Custo de compra c/ taxa</th><td class="v" id="custo">-</td></tr>
+    <tr><th>Receita de venda c/ taxa</th><td class="v" id="receita">-</td></tr>
+    <tr><th>Perda ida e volta (%)</th><td class="v" id="perda">-</td></tr>
+  </table>
+  <div id="status">Aguardando...</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const f = (n, d=2) => Number(n).toLocaleString('pt-BR', {minimumFractionDigits:d, maximumFractionDigits:d});
+
+async function atualizar() {
+  try {
+    const d = await (await fetch('/api/quote')).json();
+    if (d.error) throw new Error(d.error);
+    $('exchange').textContent = d.exchange;
+    $('symbol').textContent = d.symbol;
+    $('bid').textContent = f(d.bid);
+    $('ask').textContent = f(d.ask);
+    $('spreadAbs').textContent = f(d.spreadAbs);
+    $('spreadPct').textContent = f(d.spreadPct, 6) + '%';
+    $('fee').textContent = f(d.takerFeePct, 3) + '%';
+    $('custo').textContent = f(d.custoCompra);
+    $('receita').textContent = f(d.receitaVenda);
+    $('perda').textContent = f(d.perdaIdaVoltaPct, 4) + '%';
+    $('status').textContent = 'Atualizado: ' + new Date(d.ts).toLocaleTimeString('pt-BR');
+  } catch (e) {
+    $('status').textContent = 'Erro: ' + e.message;
+  }
+}
+atualizar();
+setInterval(atualizar, 2000);
+</script>
+</body>
+</html>
