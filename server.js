@@ -1,23 +1,25 @@
 /**
- * ARBITRAGEM CRYPTO - FASE 1
+ * ARBITRAGEM CRYPTO - FASE 1 + FASE 2 + LOG (FASE 2.5)
  * ---------------------------------------------------------------------------
- * Objetivo: servidor local (localhost) que consulta o preço de UM ativo
- * (BTCUSDT) em UMA corretora (Binance) e calcula spread e custo de taxas.
+ * Objetivo: servidor local (localhost) que consulta preços de criptoativos
+ * (BTC) em corretoras (Binance e Coinbase), calcula spread e custo de taxas
+ * e registra um histórico em CSV para análise.
  *
  * Como funciona, em 3 passos:
  *   1. O navegador abre http://localhost:3000 e carrega a página da pasta /public.
- *   2. A página chama a rota /api/quote deste servidor.
- *   3. Este servidor consulta a API pública da Binance, faz as contas e
+ *   2. A página chama as rotas /api/quote e /api/spread deste servidor.
+ *   3. Este servidor consulta as APIs públicas das corretoras, faz as contas e
  *      devolve tudo em JSON para a página exibir.
+ *   Em paralelo, a cada 60 segundos o servidor grava uma linha no log-spread.csv.
  *
- * Por que passar pelo servidor (e não consultar a Binance direto da página)?
+ * Por que passar pelo servidor (e não consultar a corretora direto da página)?
  *   - Evita bloqueio de CORS do navegador.
- *   - Centraliza as contas em um só lugar (reaproveitável na Fase 2).
+ *   - Centraliza as contas em um só lugar.
  *   - Prepara o terreno para chaves de API e alertas, que nunca devem ficar
  *     expostas no navegador.
  *
  * Requisitos: Node.js 18+ (usa o fetch nativo) e a dependência "express".
- * Segurança: esta fase usa apenas dados PÚBLICOS. Não há chave de API.
+ * Segurança: usa apenas dados PÚBLICOS. Não há chave de API.
  */
 
 // ---------------------------------------------------------------------------
@@ -26,6 +28,19 @@
 
 // Express: biblioteca que cria o servidor web e define as rotas (endereços).
 const express = require('express');
+
+// Funções que buscam cotação (bid/ask) em cada corretora.
+const { binance, coinbase } = require('./exchanges');
+
+// calc: calcula spread bruto, líquido e oportunidade entre as duas corretoras.
+const { calc } = require('./spread');
+
+// Taxas taker (decimal). Fonte única, definida em config.js e usada também
+// pelo spread.js. Para ajustar suas taxas, edite APENAS o config.js.
+const { FEES } = require('./config');
+
+// Gravador do histórico em CSV (log-spread.csv).
+const { registrar } = require('./logger');
 
 // Cria a aplicação. "app" é o objeto onde registramos rotas e configurações.
 const app = express();
@@ -39,14 +54,12 @@ const PORT = process.env.PORT || 3000;
 // ---------------------------------------------------------------------------
 
 // Par negociado. Formato Binance: ATIVO + MOEDA DE COTAÇÃO (BTC cotado em USDT).
-// Na Fase 2 isto vira uma lista de ativos.
 const SYMBOL = 'BTCUSDT';
 
-// Dados da corretora.
+// Dados da corretora usada na rota /api/quote.
 // takerFee = taxa cobrada quando você executa uma ordem a mercado ("taker").
-// 0.001 equivale a 0,10%. CONFIRME na sua conta: o valor muda com nível de
-// volume, desconto por pagar taxa com BNB, etc.
-const EXCHANGE = { name: 'Binance', takerFee: 0.001 }; // 0,10% (confirme na sua conta)
+// O valor vem do config.js (0.001 equivale a 0,10%).
+const EXCHANGE = { name: 'Binance', takerFee: FEES.Binance };
 
 // ---------------------------------------------------------------------------
 // 3. ARQUIVOS DA PÁGINA (FRONT-END)
@@ -57,7 +70,7 @@ const EXCHANGE = { name: 'Binance', takerFee: 0.001 }; // 0,10% (confirme na sua
 app.use(express.static('public'));
 
 // ---------------------------------------------------------------------------
-// 4. ROTA DA API: GET /api/quote
+// 4. ROTA DA API: GET /api/quote  (Fase 1: só Binance)
 // ---------------------------------------------------------------------------
 // Devolve a cotação atual, o spread e o custo das taxas.
 // Teste direto no navegador: http://localhost:3000/api/quote
@@ -124,12 +137,17 @@ app.get('/api/quote', async (req, res) => {
   }
 });
 
-
-const { binance, coinbase } = require('./exchanges');
-const { calc } = require('./spread');
+// ---------------------------------------------------------------------------
+// 5. ROTA DA API: GET /api/spread  (Fase 2: Binance x Coinbase)
+// ---------------------------------------------------------------------------
+// Consulta as duas corretoras ao mesmo tempo e devolve o spread entre elas.
+// Promise.allSettled espera as duas respostas, mesmo que uma delas falhe.
+// Teste direto no navegador: http://localhost:3000/api/spread
 
 app.get('/api/spread', async (req, res) => {
   const [a, b] = await Promise.allSettled([binance(), coinbase()]);
+
+  // Se qualquer corretora falhar, devolve erro 502 indicando qual falhou.
   if (a.status !== 'fulfilled' || b.status !== 'fulfilled') {
     return res.status(502).json({
       erro: 'Falha ao cotar',
@@ -137,14 +155,36 @@ app.get('/api/spread', async (req, res) => {
       coinbase: b.status === 'fulfilled' ? 'ok' : String(b.reason),
     });
   }
+
   res.json({ cotacoes: [a.value, b.value], ...calc(a.value, b.value) });
 });
 
+// ---------------------------------------------------------------------------
+// 6. LOG EM CSV (Fase 2.5)
+// ---------------------------------------------------------------------------
+// Grava 1 linha por minuto em log-spread.csv: preços (bid/ask) das duas
+// corretoras, spread bruto, spread líquido e se houve oportunidade.
+// Usa as mesmas funções da rota /api/spread, então o log e a página
+// sempre mostram o mesmo cálculo. O arquivo está no .gitignore.
+
+async function coletarELogar() {
+  const [a, b] = await Promise.allSettled([binance(), coinbase()]);
+  if (a.status !== 'fulfilled' || b.status !== 'fulfilled') {
+    throw new Error('cotação indisponível');
+  }
+  const r = calc(a.value, b.value);
+  registrar({ a: a.value, b: b.value, r });
+}
+
+// Executa o log sem derrubar o servidor: se der erro, só avisa no terminal.
+const logar = () =>
+  coletarELogar().catch(e => console.error('log falhou:', e.message));
+
+logar();                        // grava 1 linha ao iniciar
+setInterval(logar, 60 * 1000);  // depois, 1 linha por minuto (1.440/dia)
 
 // ---------------------------------------------------------------------------
-// 5. INICIA O SERVIDOR
+// 7. INICIA O SERVIDOR
 // ---------------------------------------------------------------------------
 // Fica escutando na porta definida e avisa no terminal quando está no ar.
 app.listen(PORT, () => console.log(`Rodando em http://localhost:${PORT}`));
-
-

@@ -1,5 +1,5 @@
 // Taxas taker em decimal. CONFIRME as suas nas corretoras.
-const FEES = { Binance: 0.001, Coinbase: 0.006 };
+const { FEES } = require('./config');
 
 function rota(comprar, vender) {
   const custo   = comprar.ask * (1 + FEES[comprar.name]);
