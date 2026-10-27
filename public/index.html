@@ -1,58 +1,123 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Cotação + Spread</title>
-  <style>
-    body { font-family: system-ui; background:#0f1115; color:#e6e6e6; padding:32px; }
-    table { border-collapse: collapse; min-width: 480px; }
-    td, th { padding: 10px 16px; border-bottom: 1px solid #2a2e37; text-align:left; }
-    .v { font-variant-numeric: tabular-nums; font-weight: 600; }
-    #status { color:#8b93a1; margin-top:12px; font-size:13px; }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arbitragem</title>
+<style>
+  :root{--bg:#0a0a0b;--panel:#101012;--row:#0d0d0f;--line:#1c1c20;--txt:#f2f2f3;--mut:#6b6b73;
+        --buy:#22c58b;--buybg:#0f2a21;--sell:#f0575c;--sellbg:#2d1215;--gold:#f5c542}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.3 Inter,system-ui,Segoe UI,Roboto,sans-serif}
+  header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;
+         padding:14px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+  .brand{font-weight:700;letter-spacing:.5px}
+  .brand span{color:var(--gold)}
+  .tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  input{background:var(--bg);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:8px 10px;width:130px}
+  .chip{font-size:11px;padding:4px 8px;border-radius:999px;border:1px solid var(--line);color:var(--mut)}
+  .chip.ok::before{content:"● ";color:var(--buy)} .chip.erro::before{content:"● ";color:var(--sell)}
+  .live{font-size:12px;color:var(--mut)}
+  .best{margin:16px 20px 0;padding:14px 16px;border:1px solid var(--gold);border-radius:12px;
+        background:linear-gradient(90deg,#1a1608,#101012);display:none}
+  .best b{color:var(--gold)}
+  .wrap{padding:16px 20px;overflow-x:auto}
+  table{width:100%;border-collapse:collapse;min-width:860px}
+  th{font-size:11px;letter-spacing:1px;color:var(--mut);text-align:left;padding:10px 12px;
+     text-transform:uppercase;border-bottom:1px solid var(--line)}
+  td{padding:12px;border-bottom:1px solid var(--line);background:var(--row);vertical-align:middle}
+  tr:first-child td{background:#14120a}
+  .coin{font-weight:700;font-size:15px}
+  .rank{color:var(--mut);font-size:11px;margin-right:8px}
+  .ex{font-size:12px;font-weight:600}
+  .tag{font-size:10px;font-weight:700;padding:2px 6px;border-radius:5px;margin-left:6px;letter-spacing:.5px}
+  .tag.buy{background:var(--buybg);color:var(--buy)} .tag.sell{background:var(--sellbg);color:var(--sell)}
+  .price{font-size:15px;font-weight:600;margin-top:3px}
+  .sub{font-size:11px;color:var(--mut);margin-top:2px}
+  .pill{display:inline-block;padding:4px 9px;border-radius:7px;font-weight:700}
+  .pos{background:var(--buybg);color:var(--buy)} .neg{background:var(--sellbg);color:var(--sell)}
+  .mut{color:var(--mut)}
+  footer{padding:0 20px 24px;color:var(--mut);font-size:11px}
+</style>
 </head>
 <body>
-  <h2>Cotação em tempo real</h2>
+<header>
+  <div class="brand">ARBITRAGEM <span>· Spot x Spot</span></div>
+  <div class="tools">
+    <input id="q" placeholder="Filtrar moeda…">
+    <input id="min" type="number" step="0.1" placeholder="Lucro mín. %" value="0">
+    <span id="chips"></span>
+    <span class="live" id="live">carregando…</span>
+  </div>
+</header>
+
+<div class="best" id="best"></div>
+
+<div class="wrap">
   <table>
-    <tr><th>Corretora</th><td class="v" id="exchange">-</td></tr>
-    <tr><th>Ativo</th><td class="v" id="symbol">-</td></tr>
-    <tr><th>Bid (venda)</th><td class="v" id="bid">-</td></tr>
-    <tr><th>Ask (compra)</th><td class="v" id="ask">-</td></tr>
-    <tr><th>Spread (abs)</th><td class="v" id="spreadAbs">-</td></tr>
-    <tr><th>Spread (%)</th><td class="v" id="spreadPct">-</td></tr>
-    <tr><th>Taxa taker (%)</th><td class="v" id="fee">-</td></tr>
-    <tr><th>Custo de compra c/ taxa</th><td class="v" id="custo">-</td></tr>
-    <tr><th>Receita de venda c/ taxa</th><td class="v" id="receita">-</td></tr>
-    <tr><th>Perda ida e volta (%)</th><td class="v" id="perda">-</td></tr>
+    <thead><tr>
+      <th>Moeda</th><th>Corretora 1 (comprar)</th><th>Corretora 2 (vender)</th>
+      <th>Spread bruto</th><th>Taxas</th><th>Lucro líquido</th><th>Liquidez 24h</th>
+    </tr></thead>
+    <tbody id="rows"></tbody>
   </table>
-  <div id="status">Aguardando...</div>
+</div>
+<footer>Taxas = taker compra + taker venda. Não inclui saque/rede, slippage nem diferença de rede/ticker. Liquidez = volume 24h do lado mais fraco (não é profundidade do book). Confirme a moeda e a rede nas duas corretoras antes de operar.</footer>
 
 <script>
-const $ = id => document.getElementById(id);
-const f = (n, d=2) => Number(n).toLocaleString('pt-BR', {minimumFractionDigits:d, maximumFractionDigits:d});
+const REFRESH_MS = 5000;
+let data = null;
 
-async function atualizar() {
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtP = (p) => p >= 1 ? p.toLocaleString('en-US',{maximumFractionDigits:4}) : p.toPrecision(4);
+const fmtU = (n) => n >= 1e9 ? '$'+(n/1e9).toFixed(2)+'B' : n >= 1e6 ? '$'+(n/1e6).toFixed(2)+'M' : n >= 1e3 ? '$'+(n/1e3).toFixed(1)+'K' : '$'+n.toFixed(0);
+const pct = (n) => (n >= 0 ? '+' : '') + n.toFixed(2) + '%';
+
+function render() {
+  if (!data) return;
+  const q = document.getElementById('q').value.trim().toUpperCase();
+  const min = parseFloat(document.getElementById('min').value) || 0;
+  const rows = data.rows.filter((r) => (!q || r.symbol.includes(q)) && r.net >= min);
+
+  document.getElementById('chips').innerHTML = Object.entries(data.status)
+    .map(([k, v]) => `<span class="chip ${v}">${esc(k)}</span>`).join(' ');
+  document.getElementById('live').textContent =
+    `${rows.length} oportunidades · atualizado ${new Date(data.updatedAt).toLocaleTimeString('pt-BR')}`;
+
+  const best = rows[0], box = document.getElementById('best');
+  if (best) {
+    box.style.display = 'block';
+    box.innerHTML = `<b>MELHOR AGORA:</b> ${esc(best.symbol)}/USDT — comprar na <b>${esc(best.buy.ex)}</b> a ${fmtP(best.buy.price)},
+      vender na <b>${esc(best.sell.ex)}</b> a ${fmtP(best.sell.price)} · spread ${pct(best.gross)} · líquido <b>${pct(best.net)}</b>`;
+  } else box.style.display = 'none';
+
+  document.getElementById('rows').innerHTML = rows.map((r, i) => `
+    <tr>
+      <td><span class="rank">${i + 1}</span><span class="coin">${esc(r.symbol)}<span class="mut">/USDT</span></span></td>
+      <td><div class="ex">${esc(r.buy.ex)} (S)<span class="tag buy">BUY</span></div>
+          <div class="price">${fmtP(r.buy.price)}</div><div class="sub">Vol: ${fmtU(r.buy.vol)}</div></td>
+      <td><div class="ex">${esc(r.sell.ex)} (S)<span class="tag sell">SELL</span></div>
+          <div class="price">${fmtP(r.sell.price)}</div><div class="sub">Vol: ${fmtU(r.sell.vol)}</div></td>
+      <td><span class="pill ${r.gross >= 0 ? 'pos' : 'neg'}">${pct(r.gross)}</span></td>
+      <td class="mut">${r.fees.toFixed(2)}%</td>
+      <td><span class="pill ${r.net >= 0 ? 'pos' : 'neg'}">${pct(r.net)}</span></td>
+      <td class="mut">${fmtU(r.liquidity)}</td>
+    </tr>`).join('');
+}
+
+async function load() {
   try {
-    const d = await (await fetch('/api/quote')).json();
-    if (d.error) throw new Error(d.error);
-    $('exchange').textContent = d.exchange;
-    $('symbol').textContent = d.symbol;
-    $('bid').textContent = f(d.bid);
-    $('ask').textContent = f(d.ask);
-    $('spreadAbs').textContent = f(d.spreadAbs);
-    $('spreadPct').textContent = f(d.spreadPct, 6) + '%';
-    $('fee').textContent = f(d.takerFeePct, 3) + '%';
-    $('custo').textContent = f(d.custoCompra);
-    $('receita').textContent = f(d.receitaVenda);
-    $('perda').textContent = f(d.perdaIdaVoltaPct, 4) + '%';
-    $('status').textContent = 'Atualizado: ' + new Date(d.ts).toLocaleTimeString('pt-BR');
+    const r = await fetch('/api/opportunities');
+    data = await r.json();
+    if (data.error) throw new Error(data.error);
+    render();
   } catch (e) {
-    $('status').textContent = 'Erro: ' + e.message;
+    document.getElementById('live').textContent = 'erro: ' + e.message;
   }
 }
-atualizar();
-setInterval(atualizar, 2000);
+document.getElementById('q').addEventListener('input', render);
+document.getElementById('min').addEventListener('input', render);
+load(); setInterval(load, REFRESH_MS);
 </script>
 </body>
 </html>

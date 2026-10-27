@@ -48,7 +48,7 @@ const app = express();
 // Porta onde o servidor escuta. Usa a variável de ambiente PORT, se existir;
 // caso contrário, usa 3000. Para trocar: no PowerShell, $env:PORT=4000; npm start
 const PORT = process.env.PORT || 3000;
-
+  app.use('/api', require('./scanner'));
 // ---------------------------------------------------------------------------
 // 2. PARÂMETROS DA FASE 1 (ativo e corretora)
 // ---------------------------------------------------------------------------
