@@ -49,6 +49,29 @@ const app = express();
 // caso contrário, usa 3000. Para trocar: no PowerShell, $env:PORT=4000; npm start
 const PORT = process.env.PORT || 3000;
   app.use('/api', require('./scanner'));
+
+  // FASE 6: 16 corretoras (Spot/Futuros). Isolado em ./fase6, não mexe nas rotas antigas.
+const { getQuotesCached } = require('./fase6/exchanges');
+const { findOpportunities } = require('./fase6/opportunities');
+
+// Ex.: /api/fase6/opportunities?min=0.2&mercado=futures&corretora=bybit&todos=1
+app.get('/api/fase6/opportunities', async (req, res) => {
+  try {
+    const r = await getQuotesCached(5000);
+    let items = findOpportunities(r.quotes, {
+      minNetPct: Number(req.query.min ?? -999),
+      includeSuspicious: req.query.todos === '1',
+      limit: Number(req.query.limit ?? 100),
+    });
+    if (req.query.mercado)   // só oportunidades em que as duas pontas são desse mercado
+      items = items.filter(o => o.buy.market === req.query.mercado && o.sell.market === req.query.mercado);
+    if (req.query.corretora) // qualquer ponta nessa corretora
+      items = items.filter(o => o.buy.exchange === req.query.corretora || o.sell.exchange === req.query.corretora);
+    res.json({ at: r.at, fx: r.fx, status: r.status, items });
+  } catch (e) {
+    res.status(502).json({ error: e.message });
+  }
+});
 // ---------------------------------------------------------------------------
 // 2. PARÂMETROS DA FASE 1 (ativo e corretora)
 // ---------------------------------------------------------------------------

@@ -6,7 +6,7 @@
 <title>Arbitragem</title>
 <style>
   :root{--bg:#0a0a0b;--panel:#101012;--row:#0d0d0f;--line:#1c1c20;--txt:#f2f2f3;--mut:#6b6b73;
-        --buy:#22c58b;--buybg:#0f2a21;--sell:#f0575c;--sellbg:#2d1215;--gold:#f5c542}
+        --buy:#22c58b;--buybg:#0f2a21;--sell:#f0575c;--sellbg:#2d1215;--gold:#f5c542;--warn:#e8a33d}
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.3 Inter,system-ui,Segoe UI,Roboto,sans-serif}
   header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;
@@ -14,15 +14,19 @@
   .brand{font-weight:700;letter-spacing:.5px}
   .brand span{color:var(--gold)}
   .tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-  input{background:var(--bg);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:8px 10px;width:130px}
+  input,select{background:var(--bg);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:8px 10px;font:inherit}
+  input[type=text],input[type=number]{width:120px}
+  label.chk{font-size:12px;color:var(--mut);display:flex;gap:5px;align-items:center;cursor:pointer}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;padding:10px 20px 0}
   .chip{font-size:11px;padding:4px 8px;border-radius:999px;border:1px solid var(--line);color:var(--mut)}
-  .chip.ok::before{content:"● ";color:var(--buy)} .chip.erro::before{content:"● ";color:var(--sell)}
+  .chip::before{content:"● "}
+  .chip.ok::before{color:var(--buy)} .chip.erro::before{color:var(--sell)} .chip.warn::before{color:var(--warn)}
   .live{font-size:12px;color:var(--mut)}
   .best{margin:16px 20px 0;padding:14px 16px;border:1px solid var(--gold);border-radius:12px;
         background:linear-gradient(90deg,#1a1608,#101012);display:none}
   .best b{color:var(--gold)}
   .wrap{padding:16px 20px;overflow-x:auto}
-  table{width:100%;border-collapse:collapse;min-width:860px}
+  table{width:100%;border-collapse:collapse;min-width:960px}
   th{font-size:11px;letter-spacing:1px;color:var(--mut);text-align:left;padding:10px 12px;
      text-transform:uppercase;border-bottom:1px solid var(--line)}
   td{padding:12px;border-bottom:1px solid var(--line);background:var(--row);vertical-align:middle}
@@ -30,6 +34,7 @@
   .coin{font-weight:700;font-size:15px}
   .rank{color:var(--mut);font-size:11px;margin-right:8px}
   .ex{font-size:12px;font-weight:600}
+  .mk{font-size:10px;font-weight:700;color:var(--mut);margin-left:4px}
   .tag{font-size:10px;font-weight:700;padding:2px 6px;border-radius:5px;margin-left:6px;letter-spacing:.5px}
   .tag.buy{background:var(--buybg);color:var(--buy)} .tag.sell{background:var(--sellbg);color:var(--sell)}
   .price{font-size:15px;font-weight:600;margin-top:3px}
@@ -37,19 +42,29 @@
   .pill{display:inline-block;padding:4px 9px;border-radius:7px;font-weight:700}
   .pos{background:var(--buybg);color:var(--buy)} .neg{background:var(--sellbg);color:var(--sell)}
   .mut{color:var(--mut)}
+  .alert{color:var(--warn);font-size:12px;cursor:help;white-space:nowrap}
   footer{padding:0 20px 24px;color:var(--mut);font-size:11px}
 </style>
 </head>
 <body>
 <header>
-  <div class="brand">ARBITRAGEM <span>· Spot x Spot</span></div>
+  <div class="brand">ARBITRAGEM <span>· 16 corretoras</span></div>
   <div class="tools">
-    <input id="q" placeholder="Filtrar moeda…">
-    <input id="min" type="number" step="0.1" placeholder="Lucro mín. %" value="0">
-    <span id="chips"></span>
+    <input id="q" type="text" placeholder="Filtrar moeda…">
+    <select id="mercado" title="Tipo de operação">
+      <option value="all">Todos os mercados</option>
+      <option value="spot">Spot x Spot</option>
+      <option value="futures">Futuros x Futuros</option>
+      <option value="mixed">Spot x Futuros</option>
+    </select>
+    <select id="corretora" title="Corretora em uma das pontas"><option value="">Todas as corretoras</option></select>
+    <input id="min" type="number" step="0.1" placeholder="Lucro mín. %" value="0" title="Lucro líquido mínimo (%)">
+    <input id="minvol" type="number" step="10000" placeholder="Liquidez mín. $" value="50000" title="Volume 24h mínimo (USDT) nas duas pontas">
+    <label class="chk"><input id="semvol" type="checkbox"> incluir sem dado de volume</label>
     <span class="live" id="live">carregando…</span>
   </div>
 </header>
+<div class="chips" id="chips"></div>
 
 <div class="best" id="best"></div>
 
@@ -57,66 +72,88 @@
   <table>
     <thead><tr>
       <th>Moeda</th><th>Corretora 1 (comprar)</th><th>Corretora 2 (vender)</th>
-      <th>Spread bruto</th><th>Taxas</th><th>Lucro líquido</th><th>Liquidez 24h</th>
+      <th>Spread bruto</th><th>Taxas</th><th>Lucro líquido</th><th>Liquidez 24h</th><th>Alertas</th>
     </tr></thead>
     <tbody id="rows"></tbody>
   </table>
 </div>
-<footer>Taxas = taker compra + taker venda. Não inclui saque/rede, slippage nem diferença de rede/ticker. Liquidez = volume 24h do lado mais fraco (não é profundidade do book). Confirme a moeda e a rede nas duas corretoras antes de operar.</footer>
+<footer>(S) = Spot, (F) = Futuros. Taxas = taker compra + taker venda (confira em fase6/fees.js). Não inclui saque/rede, funding, slippage nem câmbio BRL↔USDT. Liquidez = volume 24h do lado mais fraco (não é profundidade do book). Passe o mouse em ⚠ para ver os alertas. Confirme a moeda e a rede nas duas corretoras antes de operar.</footer>
 
 <script>
-const REFRESH_MS = 5000;
-let data = null;
+const REFRESH_MS = 8000;
+let data = null, selectedBuilt = false;
 
+const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtP = (p) => p >= 1 ? p.toLocaleString('en-US',{maximumFractionDigits:4}) : p.toPrecision(4);
-const fmtU = (n) => n >= 1e9 ? '$'+(n/1e9).toFixed(2)+'B' : n >= 1e6 ? '$'+(n/1e6).toFixed(2)+'M' : n >= 1e3 ? '$'+(n/1e3).toFixed(1)+'K' : '$'+n.toFixed(0);
+const fmtU = (n) => n == null ? 'n/d' : n >= 1e9 ? '$'+(n/1e9).toFixed(2)+'B' : n >= 1e6 ? '$'+(n/1e6).toFixed(2)+'M' : n >= 1e3 ? '$'+(n/1e3).toFixed(1)+'K' : '$'+n.toFixed(0);
 const pct = (n) => (n >= 0 ? '+' : '') + n.toFixed(2) + '%';
+const mk = (m) => m === 'spot' ? 'S' : 'F';
+
+function buildCorretoras() {
+  if (selectedBuilt || !data || !data.exchanges) return;
+  $('corretora').innerHTML = '<option value="">Todas as corretoras</option>' +
+    data.exchanges.map((e) => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('');
+  selectedBuilt = true;
+}
 
 function render() {
   if (!data) return;
-  const q = document.getElementById('q').value.trim().toUpperCase();
-  const min = parseFloat(document.getElementById('min').value) || 0;
-  const rows = data.rows.filter((r) => (!q || r.symbol.includes(q)) && r.net >= min);
+  buildCorretoras();
+  const q = $('q').value.trim().toUpperCase();
+  const rows = data.rows.filter((r) => !q || r.symbol.includes(q));
 
-  document.getElementById('chips').innerHTML = Object.entries(data.status)
-    .map(([k, v]) => `<span class="chip ${v}">${esc(k)}</span>`).join(' ');
-  document.getElementById('live').textContent =
-    `${rows.length} oportunidades · atualizado ${new Date(data.updatedAt).toLocaleTimeString('pt-BR')}`;
+  $('chips').innerHTML = (data.exchanges || [])
+    .map((e) => `<span class="chip ${e.state}" title="${e.state === 'ok' ? 'ok' : e.state === 'warn' ? 'um dos mercados falhou' : 'indisponível'}">${esc(e.name)}</span>`).join('') +
+    '<span class="chip erro" title="sem API pública confirmada">Ourbit</span>';
+  $('live').textContent = `${rows.length} oportunidades · atualizado ${new Date(data.updatedAt).toLocaleTimeString('pt-BR')}` +
+    (data.fx ? ` · USDT/BRL ${data.fx.toFixed(2)}` : '');
 
-  const best = rows[0], box = document.getElementById('best');
+  const best = rows[0], box = $('best');
   if (best) {
     box.style.display = 'block';
-    box.innerHTML = `<b>MELHOR AGORA:</b> ${esc(best.symbol)}/USDT — comprar na <b>${esc(best.buy.ex)}</b> a ${fmtP(best.buy.price)},
-      vender na <b>${esc(best.sell.ex)}</b> a ${fmtP(best.sell.price)} · spread ${pct(best.gross)} · líquido <b>${pct(best.net)}</b>`;
+    box.innerHTML = `<b>MELHOR AGORA:</b> ${esc(best.symbol)} — comprar na <b>${esc(best.buy.ex)} (${mk(best.buy.market)})</b> a ${fmtP(best.buy.price)},
+      vender na <b>${esc(best.sell.ex)} (${mk(best.sell.market)})</b> a ${fmtP(best.sell.price)} · spread ${pct(best.gross)} · líquido <b>${pct(best.net)}</b>`;
   } else box.style.display = 'none';
 
-  document.getElementById('rows').innerHTML = rows.map((r, i) => `
+  $('rows').innerHTML = rows.map((r, i) => `
     <tr>
-      <td><span class="rank">${i + 1}</span><span class="coin">${esc(r.symbol)}<span class="mut">/USDT</span></span></td>
-      <td><div class="ex">${esc(r.buy.ex)} (S)<span class="tag buy">BUY</span></div>
+      <td><span class="rank">${i + 1}</span><span class="coin">${esc(r.symbol)}</span></td>
+      <td><div class="ex">${esc(r.buy.ex)}<span class="mk">(${mk(r.buy.market)})</span><span class="tag buy">BUY</span></div>
           <div class="price">${fmtP(r.buy.price)}</div><div class="sub">Vol: ${fmtU(r.buy.vol)}</div></td>
-      <td><div class="ex">${esc(r.sell.ex)} (S)<span class="tag sell">SELL</span></div>
+      <td><div class="ex">${esc(r.sell.ex)}<span class="mk">(${mk(r.sell.market)})</span><span class="tag sell">SELL</span></div>
           <div class="price">${fmtP(r.sell.price)}</div><div class="sub">Vol: ${fmtU(r.sell.vol)}</div></td>
       <td><span class="pill ${r.gross >= 0 ? 'pos' : 'neg'}">${pct(r.gross)}</span></td>
-      <td class="mut">${r.fees.toFixed(2)}%</td>
+      <td class="mut">${r.fees.toFixed(3)}%</td>
       <td><span class="pill ${r.net >= 0 ? 'pos' : 'neg'}">${pct(r.net)}</span></td>
       <td class="mut">${fmtU(r.liquidity)}</td>
+      <td>${r.alerts.length ? `<span class="alert" title="${esc(r.alerts.join(' • '))}">⚠ ${r.alerts.length}</span>` : ''}</td>
     </tr>`).join('');
 }
 
 async function load() {
   try {
-    const r = await fetch('/api/opportunities');
+    const p = new URLSearchParams({
+      min: $('min').value || '0',
+      minvol: $('minvol').value || '0',
+      mercado: $('mercado').value,
+      corretora: $('corretora').value,
+      semvol: $('semvol').checked ? '1' : '0',
+    });
+    const r = await fetch('/api/opportunities?' + p);
     data = await r.json();
     if (data.error) throw new Error(data.error);
     render();
   } catch (e) {
-    document.getElementById('live').textContent = 'erro: ' + e.message;
+    $('live').textContent = 'erro: ' + e.message;
   }
 }
-document.getElementById('q').addEventListener('input', render);
-document.getElementById('min').addEventListener('input', render);
+
+let t = null;
+const reload = () => { clearTimeout(t); t = setTimeout(load, 300); };
+$('q').addEventListener('input', render);
+['min', 'minvol'].forEach((id) => $(id).addEventListener('input', reload));
+['mercado', 'corretora', 'semvol'].forEach((id) => $(id).addEventListener('change', load));
 load(); setInterval(load, REFRESH_MS);
 </script>
 </body>
