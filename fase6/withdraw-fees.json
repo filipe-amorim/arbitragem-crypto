@@ -1,0 +1,10 @@
+{
+  "_instrucoes": "Preencher SOMENTE o que o missing-withdraw.js listar. fee = taxa de saque em unidades da MOEDA (nao em US$), copiada da pagina de taxas da propria corretora. Taxa 0 e ignorada (placeholder). Conferir a cada 30 dias.",
+  "_atualizado_em": "PREENCHER (AAAA-MM-DD)",
+  "BINANCE": {
+    "USDT": [
+      { "network": "TRC20", "fee": 0 },
+      { "network": "BEP20", "fee": 0 }
+    ]
+  }
+}
