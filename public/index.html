@@ -15,6 +15,11 @@
   .brand span{color:var(--gold)}
   .tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
   input,select{background:var(--bg);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:8px 10px;font:inherit}
+  /* 6.4: mesma seta em todos os menus (selects nativos e o de moedas) */
+  select{appearance:none;-webkit-appearance:none;cursor:pointer;padding-right:32px;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23b8b8bf' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat:no-repeat;background-position:right 11px center}
+  select:hover{border-color:#2c2c33}
   input[type=text],input[type=number]{width:120px}
   input.sm{width:84px}
   label.chk{font-size:12px;color:var(--mut);display:flex;gap:5px;align-items:center;cursor:pointer}
@@ -23,9 +28,6 @@
   .chip::before{content:"● "}
   .chip.ok::before{color:var(--buy)} .chip.erro::before{color:var(--sell)} .chip.warn::before{color:var(--warn)}
   .live{font-size:12px;color:var(--mut)}
-  .best{margin:16px 20px 0;padding:14px 16px;border:1px solid var(--gold);border-radius:12px;
-        background:linear-gradient(90deg,#1a1608,#101012);display:none}
-  .best b{color:var(--gold)}
   .wrap{padding:16px 20px;overflow-x:auto}
   table{width:100%;border-collapse:collapse;min-width:1020px}
   th{font-size:11px;letter-spacing:1px;color:var(--mut);text-align:left;padding:10px 12px;
@@ -58,13 +60,30 @@
   tr.det li{margin:2px 0}
   tr.det .h{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:1px;margin-top:8px}
   footer{padding:0 20px 24px;color:var(--mut);font-size:11px}
+  /* 6.4: campo com rótulo visível (o número sozinho não dizia o que era) */
+  .fld{display:flex;align-items:center;gap:6px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:0 10px}
+  .fld span{font-size:12px;color:var(--mut);white-space:nowrap}
+  .fld input{border:0;background:transparent;width:60px;padding:8px 0;text-align:right}
+  .fld input:focus{outline:none}
+  .fld:focus-within{border-color:#2c2c33}
+  .wrap.loading table{opacity:.45;transition:opacity .15s}
+  /* 6.4b: indicador de atualização ao lado do spread */
+  .tick{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mut);background:var(--bg);border:1px solid var(--line);
+        border-radius:8px;padding:8px 10px;white-space:nowrap;cursor:default;font-variant-numeric:tabular-nums}
+  .tick i{width:8px;height:8px;border-radius:50%;background:var(--mut);display:inline-block}
+  .tick.g i{background:var(--buy)} .tick.y i{background:var(--warn)} .tick.r i{background:var(--sell)}
+  .tick b{color:var(--txt);font-weight:600}
+  /* 6.4b: linha que acabou de entrar no filtro */
+  @keyframes novo{from{box-shadow:inset 3px 0 0 var(--buy);background:#0f2a21}to{box-shadow:inset 3px 0 0 transparent}}
+  tr.r.novo td{animation:novo 2.5s ease-out}
+  .errbar{margin:10px 20px 0;padding:8px 12px;border:1px solid var(--sell);border-radius:8px;color:var(--sell);font-size:12px;display:none}
+  .empty{padding:24px;text-align:center;color:var(--mut)}
 </style>
 </head>
 <body>
 <header>
   <div class="brand">ARBITRAGEM <span>· 16 corretoras</span></div>
   <div class="tools">
-    <input id="q" type="text" placeholder="Filtrar moeda…">
     <select id="mercado" title="Tipo de operação">
       <option value="all">Todos os mercados</option>
       <option value="spot">Spot x Spot</option>
@@ -72,19 +91,17 @@
       <option value="mixed">Spot x Futuros</option>
     </select>
     <select id="corretora" title="Corretora em uma das pontas"><option value="">Todas as corretoras</option></select>
-    <input id="min" type="number" step="0.1" placeholder="Lucro mín. %" value="0" title="Lucro líquido mínimo (%)">
-    <input id="minvol" type="number" step="10000" placeholder="Liquidez mín. $" value="50000" title="Volume 24h mínimo (USDT) nas duas pontas">
-    <input id="ticket" type="number" step="100" placeholder="Ticket US$" value="1000" title="Valor da operação (US$): rateio do saque e preço médio no book">
-    <input id="tol" class="sm" type="number" step="0.1" min="0.1" max="5" placeholder="Tol. %" value="0.5" title="Tolerância de deslizamento (%) para calcular o valor executável no book">
-    <label class="chk"><input id="semvol" type="checkbox"> incluir sem dado de volume</label>
-    <span class="live" id="live">carregando…</span>
+    <label class="fld" title="Mostra só pares cujo spread bruto (antes das taxas) entre as corretoras é maior ou igual a este valor. Vazio = sem filtro.">
+      <span>Spread bruto ≥</span><input id="gmin" type="number" step="0.5" min="0" value="0"><span>%</span>
+    </label>
+    <div class="tick" id="tick" title="Tempo entre atualizações da tela"><i></i><span>⟳ <b>–</b> s</span></div>
   </div>
 </header>
 <div class="chips" id="chips"></div>
+<div class="errbar" id="errbar"></div>
 
-<div class="best" id="best"></div>
 
-<div class="wrap">
+<div class="wrap" id="wrap">
   <table>
     <thead><tr>
       <th>Moeda</th><th>Corretora 1 (comprar)</th><th>Corretora 2 (vender)</th>
@@ -96,11 +113,21 @@
 </div>
 <footer>(S) = Spot, (F) = Futuros. Taxas = taker compra + taxa taker venda (confira em fase6/fees.js). O <b>lucro líquido</b> já desconta o saque quando ele é conhecido (Spot x Spot, 20 primeiras linhas), sobre o ticket informado; o detalhe do saque e do ticket máximo com lucro aparece ao clicar na linha.
 <br><b>Status da rede</b> = se dá para transferir a moeda da corretora 1 para a 2: <b>✔ Liberada</b> (existe rede em comum com saque aberto na compra e depósito aberto na venda), <b>✖ Indisponível</b> (nenhuma rede serve), <b>? Sem dado</b> (a corretora não informa; confirme manualmente). O dado vem de fase6/withdraw.js e pode não ser em tempo real nas corretoras sem API.
-<br><b>Book (25 primeiras linhas):</b> sob cada preço, <b>Vol</b> = quantidade de moedas oferecida no melhor preço do order book e <b>≈ $</b> = preço × quantidade, ou seja, quanto dá para negociar em USDT naquele preço. O book é uma foto de ~5 s e pode mudar rápido em moedas ilíquidas. Linhas sem book mostram o volume 24h. Não inclui funding nem câmbio BRL↔USDT. Confirme moeda e rede nas duas corretoras antes de operar.</footer>
+<br><b>Book (25 primeiras linhas):</b> sob cada preço, <b>Vol</b> = quantidade de moedas oferecida no melhor preço do order book e <b>≈ $</b> = preço × quantidade, ou seja, quanto dá para negociar em USDT naquele preço. O book é uma foto de ~5 s e pode mudar rápido em moedas ilíquidas. Linhas sem book mostram o volume 24h. Não inclui funding nem câmbio BRL↔USDT. Confirme moeda e rede nas duas corretoras antes de operar.
+<br><b>⟳ s</b> (ao lado do spread) = de quanto em quanto tempo a tabela recebe preços novos. Bolinha verde até 3 s, amarela até 6 s, vermelha acima. Passe o mouse para ver o detalhe: tempo para buscar as 15 corretoras, idade dos preços e tempo do servidor. Preço e spread atualizam a cada ciclo; status da rede/saque a cada 60 s por rota; book a cada ~4 s nas 25 primeiras. Linha com faixa verde = acabou de entrar no filtro.
+<br><b>Corretora:</b> mostra só oportunidades em que a corretora escolhida está na compra ou na venda. <b>Spread bruto ≥ %:</b> diferença entre o preço de venda e o de compra, antes das taxas. Parâmetros fixos (editáveis no topo do script, objeto CFG): ticket de referência US$ 1.000, liquidez mínima US$ 50 mil em 24h nas duas pontas, tolerância do book 0,5%.</footer>
 
 <script>
-const REFRESH_MS = 8000;
+const REFRESH_MS = 1000; // 6.4b: intervalo entre pedidos (o servidor responde na hora com a última foto)
+// 6.4: parâmetros que saíram da tela (valores de antes). Ajuste aqui se precisar.
+const CFG = { ticket: 1000, minvol: 50000, tol: 0.5 };
 let data = null, selectedBuilt = false;
+let ctrl = null;   // requisição em andamento (cancelada quando o filtro muda)
+let timer = null;  // próxima atualização automática
+let lastAt = null, lastAtSeen = 0, cycleMs = null; // 6.4b: medição do ciclo real (média das últimas 5)
+const cycles = [];
+let prevKeys = null; // linhas da tela anterior (para destacar as novas)
+let flashOff = false; // logo após mudar filtro, não destacar
 const openKeys = new Set();
 
 const $ = (id) => document.getElementById(id);
@@ -155,6 +182,7 @@ function netStatusCell(r) {
   if (!isSpotSpot(r)) return '<span class="mut" title="Futuros não exigem transferir a moeda entre corretoras">n/a (futuros)</span>';
   const w = r.withdraw;
   if (!w) return '<span class="mut" title="Status de rede consultado só nas 20 primeiras Spot x Spot">—</span>';
+  if (w.status === 'PEND') return '<span class="mut">verificando…</span>';
   if (w.status === 'OK') {
     return `<div><span class="st ok">✔ Liberada</span></div><div class="sub" title="fonte: ${esc(w.source || '')}">${esc(w.network)}</div>`;
   }
@@ -171,7 +199,7 @@ function netCell(r) {
   const v = finalNet(r);
   let sub = '';
   if (isSpotSpot(r) && r.withdraw) {
-    sub = wOk(r) ? `<div class="sub">sem saque ${pct(r.net)}</div>` : `<div class="sub">saque não incluído</div>`;
+    sub = wOk(r) ? `<div class="sub">sem saque ${pct(r.net)}</div>` : r.withdraw.status === 'PEND' ? '<div class="sub">verificando saque…</div>' : `<div class="sub">saque não incluído</div>`;
   }
   return `<span class="pill ${v >= 0 ? 'pos' : 'neg'}">${pct(v)}</span>${sub}`;
 }
@@ -216,35 +244,44 @@ function detailHtml(r) {
   return parts.join('');
 }
 
+// Filtros atuais da tela
+function filters() {
+  const g = parseFloat(String($('gmin').value).replace(',', '.'));
+  return { gmin: isFinite(g) ? g : null, mercado: $('mercado').value, corretora: $('corretora').value };
+}
+
+// Aplica os filtros também no navegador: a tabela responde na hora, sem esperar o servidor
+// (o servidor filtra de novo e devolve o melhor par de cada moeda já considerando a corretora/spread escolhidos).
+function applyFilters(rows) {
+  const f = filters();
+  return rows.filter((r) =>
+    (f.gmin == null || r.gross >= f.gmin) &&
+    (!f.corretora || r.buy.id === f.corretora || r.sell.id === f.corretora) &&
+    (f.mercado === 'all' || (f.mercado === 'mixed' ? r.buy.market !== r.sell.market
+      : r.buy.market === f.mercado && r.sell.market === f.mercado)));
+}
+
 function render() {
   if (!data) return;
   buildCorretoras();
-  const q = $('q').value.trim().toUpperCase();
-  const rows = data.rows.filter((r) => !q || r.symbol.includes(q));
+  const rows = applyFilters(data.rows);
 
   $('chips').innerHTML = (data.exchanges || [])
     .map((e) => `<span class="chip ${e.state}" title="${e.state === 'ok' ? 'ok' : e.state === 'warn' ? 'um dos mercados falhou' : 'indisponível'}">${esc(e.name)}</span>`).join('') +
     '<span class="chip erro" title="sem API pública confirmada">Ourbit</span>';
-  $('live').textContent = `${rows.length} oportunidades · atualizado ${new Date(data.updatedAt).toLocaleTimeString('pt-BR')}` +
-    (data.fx ? ` · USDT/BRL ${data.fx.toFixed(2)}` : '') + (data.tradeUsd ? ` · ticket $${data.tradeUsd.toLocaleString('en-US')}` : '') +
-    (data.tolPct ? ` · tol. ${data.tolPct}%` : '');
 
-  // melhor agora: ignora rotas sem rede de saque em comum, as que ficam negativas após o saque e as sem lucro no book
-  const viable = rows.filter((r) => !(r.withdraw && r.withdraw.status === 'SEM_REDE_COMUM') && finalNet(r) > 0 &&
-    !(depthOk(r) && !(r.depth.arb && r.depth.arb.maxUsdt)));
-  const best = viable[0], box = $('best');
-  if (best) {
-    box.style.display = 'block';
-    const cap = depthOk(best) && best.depth.arb && best.depth.arb.maxUsdt ? ` · máx. c/ lucro <b>${fmtU(best.depth.arb.maxUsdt)}</b>` : '';
-    box.innerHTML = `<b>MELHOR AGORA:</b> ${esc(best.symbol)}${esc(pairLabel(best))} — comprar na <b>${esc(best.buy.ex)} (${mk(best.buy.market)})</b> a ${fmtP(best.buy.price)},
-      vender na <b>${esc(best.sell.ex)} (${mk(best.sell.market)})</b> a ${fmtP(best.sell.price)} · spread ${pct(best.gross)} · líquido <b>${pct(finalNet(best))}</b>${wOk(best) ? ' (após saque)' : ''}${cap}`;
-  } else box.style.display = 'none';
-
+  if (!rows.length) {
+    $('rows').innerHTML = '<tr><td colspan="8" class="empty">Nenhuma oportunidade com os filtros atuais.</td></tr>';
+    prevKeys = new Set();
+    return;
+  }
+  const keysNow = new Set(rows.map(rowKey));
   $('rows').innerHTML = rows.map((r, i) => {
     const k = rowKey(r), open = openKeys.has(k);
+    const isNew = !flashOff && prevKeys && !prevKeys.has(k);
     const nAl = r.alerts ? r.alerts.length : 0;
     return `
-    <tr class="r" data-k="${esc(k)}">
+    <tr class="r${isNew ? ' novo' : ''}" data-k="${esc(k)}">
       <td><span class="rank">${i + 1}</span><span class="coin">${esc(r.symbol)}<small>${esc(pairLabel(r))}</small></span></td>
       <td><div class="ex">${esc(r.buy.ex)}<span class="mk">(${mk(r.buy.market)})</span><span class="tag buy">BUY</span></div>
           <div class="price">${fmtP(r.buy.price)}</div>${bookLines(r, 'buy')}</td>
@@ -257,33 +294,74 @@ function render() {
       <td>${nAl ? `<span class="alert">⚠ ${nAl} ${open ? '▲' : '▼'}</span>` : ''}</td>
     </tr>${open ? `<tr class="det"><td colspan="8">${detailHtml(r)}</td></tr>` : ''}`;
   }).join('');
+  prevKeys = keysNow;
 }
 
+// 6.4b: indicador ⟳ — tempo real entre preços novos na tela
+function renderTick() {
+  const t = data && data.timing;
+  if (!data) return;
+  if (data.updatedAt && data.updatedAt !== lastAt) {
+    const now = Date.now();
+    if (lastAt) { cycles.push(now - lastAtSeen); if (cycles.length > 5) cycles.shift(); cycleMs = cycles.reduce((a, b) => a + b, 0) / cycles.length; }
+    lastAt = data.updatedAt; lastAtSeen = now;
+  }
+  const sec = cycleMs != null ? cycleMs / 1000 : (t && t.quotesMs != null ? t.quotesMs / 1000 : null);
+  const el = $('tick');
+  el.className = 'tick ' + (sec == null ? '' : sec <= 3 ? 'g' : sec <= 6 ? 'y' : 'r');
+  el.querySelector('b').textContent = sec == null ? '–' : sec.toFixed(1).replace('.', ',');
+  const f = (ms) => ms == null ? 'n/d' : (ms / 1000).toFixed(1).replace('.', ',') + ' s';
+  el.title = 'Tempo entre preços novos na tela: ' + (cycleMs == null ? 'medindo…' : f(cycleMs)) +
+    (t ? `\nBusca nas corretoras (último ciclo): ${f(t.quotesMs)}\nIdade dos preços agora: ${f(t.ageMs)}\nServidor: ${t.serverMs} ms` +
+      (t.loopErr ? `\nÚltimo erro no ciclo: ${t.loopErr}` : '') : '');
+}
+
+// Atualização: uma requisição por vez. A próxima só começa quando a anterior termina
+// (antes, com o servidor levando mais de 8 s, cada resposta era descartada pela seguinte e a tela congelava).
+// Mudou um filtro: cancela a requisição em andamento e busca de novo na hora.
 async function load() {
+  clearTimeout(timer);
+  if (ctrl) ctrl.abort();
+  const c = (ctrl = new AbortController());
+  const f = filters();
   try {
     const p = new URLSearchParams({
-      min: $('min').value || '0',
-      minvol: $('minvol').value || '0',
-      ticket: $('ticket').value || '1000',
-      tol: $('tol').value || '0.5',
-      mercado: $('mercado').value,
-      corretora: $('corretora').value,
-      semvol: $('semvol').checked ? '1' : '0',
+      gmin: f.gmin == null ? '' : String(f.gmin),
+      minvol: CFG.minvol, ticket: CFG.ticket, tol: CFG.tol,
+      mercado: f.mercado, corretora: f.corretora, semvol: '0',
     });
-    const r = await fetch('/api/opportunities?' + p);
-    data = await r.json();
-    if (data.error) throw new Error(data.error);
+    const r = await fetch('/api/opportunities?' + p, { signal: c.signal });
+    const j = await r.json();
+    if (c !== ctrl) return;
+    if (j.error) throw new Error(j.error);
+    data = j;
+    $('errbar').style.display = 'none';
     render();
+    flashOff = false;
+    renderTick();
   } catch (e) {
-    $('live').textContent = 'erro: ' + e.message;
+    if (e.name === 'AbortError' || c !== ctrl) return;
+    $('errbar').textContent = 'Erro ao atualizar: ' + e.message;
+    $('errbar').style.display = 'block';
+  } finally {
+    if (c === ctrl) {
+      ctrl = null;
+      $('wrap').classList.remove('loading');
+      timer = setTimeout(load, REFRESH_MS);
+    }
   }
 }
 
-let t = null;
-const reload = () => { clearTimeout(t); t = setTimeout(load, 300); };
-$('q').addEventListener('input', render);
-['min', 'minvol', 'ticket', 'tol'].forEach((id) => $(id).addEventListener('input', reload));
-['mercado', 'corretora', 'semvol'].forEach((id) => $(id).addEventListener('change', load));
+// filtro mudou: mostra na hora com os dados atuais + esmaece a tabela até chegar a resposta do servidor
+function onFilter(delay) {
+  flashOff = true; // filtro novo: não destacar a tabela inteira como "nova"
+  render();
+  $('wrap').classList.add('loading');
+  clearTimeout(timer);
+  timer = setTimeout(load, delay);
+}
+$('gmin').addEventListener('input', () => onFilter(400));
+['mercado', 'corretora'].forEach((id) => $(id).addEventListener('change', () => onFilter(0)));
 $('rows').addEventListener('click', (ev) => {
   const tr = ev.target.closest('tr.r');
   if (!tr) return;
@@ -291,7 +369,7 @@ $('rows').addEventListener('click', (ev) => {
   openKeys.has(k) ? openKeys.delete(k) : openKeys.add(k);
   render();
 });
-load(); setInterval(load, REFRESH_MS);
+load();
 </script>
 </body>
 </html>
