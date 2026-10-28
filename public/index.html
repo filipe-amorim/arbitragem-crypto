@@ -16,6 +16,7 @@
   .tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
   input,select{background:var(--bg);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:8px 10px;font:inherit}
   input[type=text],input[type=number]{width:120px}
+  input.sm{width:84px}
   label.chk{font-size:12px;color:var(--mut);display:flex;gap:5px;align-items:center;cursor:pointer}
   .chips{display:flex;gap:6px;flex-wrap:wrap;padding:10px 20px 0}
   .chip{font-size:11px;padding:4px 8px;border-radius:999px;border:1px solid var(--line);color:var(--mut)}
@@ -26,7 +27,7 @@
         background:linear-gradient(90deg,#1a1608,#101012);display:none}
   .best b{color:var(--gold)}
   .wrap{padding:16px 20px;overflow-x:auto}
-  table{width:100%;border-collapse:collapse;min-width:1080px}
+  table{width:100%;border-collapse:collapse;min-width:1020px}
   th{font-size:11px;letter-spacing:1px;color:var(--mut);text-align:left;padding:10px 12px;
      text-transform:uppercase;border-bottom:1px solid var(--line)}
   td{padding:12px;border-bottom:1px solid var(--line);background:var(--row);vertical-align:middle}
@@ -42,8 +43,13 @@
   .tag.buy{background:var(--buybg);color:var(--buy)} .tag.sell{background:var(--sellbg);color:var(--sell)}
   .price{font-size:15px;font-weight:600;margin-top:3px}
   .sub{font-size:11px;color:var(--mut);margin-top:2px}
+  .dp{font-size:11px;color:#b8b8bf;margin-top:2px}
+  .dp b{color:var(--txt);font-size:12px}
+  .dp.w{color:var(--warn)}
   .pill{display:inline-block;padding:4px 9px;border-radius:7px;font-weight:700}
   .pos{background:var(--buybg);color:var(--buy)} .neg{background:var(--sellbg);color:var(--sell)}
+  .st{font-size:12px;font-weight:700}
+  .st.ok{color:var(--buy)} .st.no{color:var(--sell)} .st.unk{color:var(--warn)}
   .mut{color:var(--mut)}
   .bad{color:var(--sell);font-weight:600;font-size:12px}
   .alert{color:var(--warn);font-size:12px;white-space:nowrap}
@@ -68,7 +74,8 @@
     <select id="corretora" title="Corretora em uma das pontas"><option value="">Todas as corretoras</option></select>
     <input id="min" type="number" step="0.1" placeholder="Lucro mín. %" value="0" title="Lucro líquido mínimo (%)">
     <input id="minvol" type="number" step="10000" placeholder="Liquidez mín. $" value="50000" title="Volume 24h mínimo (USDT) nas duas pontas">
-    <input id="ticket" type="number" step="100" placeholder="Ticket US$" value="1000" title="Valor da operação (US$) usado para ratear a taxa de saque">
+    <input id="ticket" type="number" step="100" placeholder="Ticket US$" value="1000" title="Valor da operação (US$): rateio do saque e preço médio no book">
+    <input id="tol" class="sm" type="number" step="0.1" min="0.1" max="5" placeholder="Tol. %" value="0.5" title="Tolerância de deslizamento (%) para calcular o valor executável no book">
     <label class="chk"><input id="semvol" type="checkbox"> incluir sem dado de volume</label>
     <span class="live" id="live">carregando…</span>
   </div>
@@ -81,12 +88,15 @@
   <table>
     <thead><tr>
       <th>Moeda</th><th>Corretora 1 (comprar)</th><th>Corretora 2 (vender)</th>
-      <th>Spread bruto</th><th>Taxas</th><th>Saque (rede)</th><th>Lucro líquido</th><th>Liquidez 24h</th><th>Alertas</th>
+      <th>Status da rede</th>
+      <th>Spread bruto</th><th>Taxas</th><th>Lucro líquido</th><th>Alertas</th>
     </tr></thead>
     <tbody id="rows"></tbody>
   </table>
 </div>
-<footer>(S) = Spot, (F) = Futuros. Taxas = taker compra + taxa taker venda (confira em fase6/fees.js). <b>Saque</b> = menor taxa de saque entre as redes comuns às duas corretoras (só Spot x Spot, 20 primeiras linhas); o lucro líquido já desconta o saque quando ele é conhecido, sobre o ticket informado. "ticket mín" = valor mínimo para o saque não consumir todo o spread. Não inclui funding, slippage nem câmbio BRL↔USDT. Liquidez = volume 24h do lado mais fraco (não é profundidade do book). <b>Clique na linha</b> para ver os alertas e o detalhe do saque. Confirme moeda e rede nas duas corretoras antes de operar.</footer>
+<footer>(S) = Spot, (F) = Futuros. Taxas = taker compra + taxa taker venda (confira em fase6/fees.js). O <b>lucro líquido</b> já desconta o saque quando ele é conhecido (Spot x Spot, 20 primeiras linhas), sobre o ticket informado; o detalhe do saque e do ticket máximo com lucro aparece ao clicar na linha.
+<br><b>Status da rede</b> = se dá para transferir a moeda da corretora 1 para a 2: <b>✔ Liberada</b> (existe rede em comum com saque aberto na compra e depósito aberto na venda), <b>✖ Indisponível</b> (nenhuma rede serve), <b>? Sem dado</b> (a corretora não informa; confirme manualmente). O dado vem de fase6/withdraw.js e pode não ser em tempo real nas corretoras sem API.
+<br><b>Book (25 primeiras linhas):</b> sob cada preço, <b>Vol</b> = quantidade de moedas oferecida no melhor preço do order book e <b>≈ $</b> = preço × quantidade, ou seja, quanto dá para negociar em USDT naquele preço. O book é uma foto de ~5 s e pode mudar rápido em moedas ilíquidas. Linhas sem book mostram o volume 24h. Não inclui funding nem câmbio BRL↔USDT. Confirme moeda e rede nas duas corretoras antes de operar.</footer>
 
 <script>
 const REFRESH_MS = 8000;
@@ -96,7 +106,10 @@ const openKeys = new Set();
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtP = (p) => p >= 1 ? p.toLocaleString('en-US',{maximumFractionDigits:4}) : p.toPrecision(4);
+const fp = (p) => (p == null || !isFinite(p)) ? 'n/d' : fmtP(p);
 const fmtU = (n) => n == null ? 'n/d' : n >= 1e9 ? '$'+(n/1e9).toFixed(2)+'B' : n >= 1e6 ? '$'+(n/1e6).toFixed(2)+'M' : n >= 1e3 ? '$'+(n/1e3).toFixed(1)+'K' : '$'+n.toFixed(0);
+// quantidade de moedas (sem cifrão)
+const fmtQ = (n) => n == null ? 'n/d' : n >= 1e9 ? (n/1e9).toFixed(2)+'B' : n >= 1e6 ? (n/1e6).toFixed(2)+'M' : n >= 1e3 ? (n/1e3).toFixed(1)+'K' : n.toLocaleString('en-US',{maximumFractionDigits:2});
 const pct = (n) => (n >= 0 ? '+' : '') + n.toFixed(2) + '%';
 const mk = (m) => m === 'spot' ? 'S' : 'F';
 
@@ -106,6 +119,7 @@ const rowKey = (r) => `${r.symbol}|${r.buy.id}${r.buy.market}|${r.sell.id}${r.se
 const isSpotSpot = (r) => r.buy.market === 'spot' && r.sell.market === 'spot';
 const wOk = (r) => r.withdraw && r.withdraw.status === 'OK';
 const finalNet = (r) => (r.netFinal != null ? r.netFinal : r.net);
+const depthOk = (r) => r.depth && r.depth.status === 'OK';
 
 function pairLabel(r) {
   const a = qLabel(r.buy.quote), b = qLabel(r.sell.quote);
@@ -119,17 +133,38 @@ function buildCorretoras() {
   selectedBuilt = true;
 }
 
-function wdCell(r) {
-  if (!isSpotSpot(r)) return '<span class="mut" title="Sem transferência entre corretoras">—</span>';
-  const w = r.withdraw;
-  if (!w) return '<span class="mut" title="Saque calculado só nas 20 primeiras Spot x Spot">—</span>';
-  if (w.status === 'OK') {
-    return `<div><b>$${w.feeUsd.toFixed(2)}</b> <span class="mut">(${w.feePct.toFixed(2)}%)</span></div>
-            <div class="sub">${esc(w.network)} · ticket mín ${fmtU(w.minTicketUsd)}</div>`;
+// Linhas sob o preço: quantidade no topo do book (moedas), valor em USDT naquele preço e executável na tolerância.
+// Sem book (fora das 25 primeiras ou falha): mostra o volume 24h como antes.
+function bookLines(r, side) {
+  const ex = r[side];
+  const d = r.depth;
+  if (!d) return `<div class="sub">Vol 24h: ${fmtU(ex.vol)}</div>`;
+  if (d.status === 'PEND') return `<div class="sub">Vol 24h: ${fmtU(ex.vol)}</div><div class="dp mut">calculando book…</div>`;
+  if (d.status !== 'OK') {
+    return `<div class="sub">Vol 24h: ${fmtU(ex.vol)}</div><div class="dp w" title="${esc(d.msg || '')}">book n/d: ${esc((d.msg || '').slice(0, 70))}</div>`;
   }
-  if (w.status === 'SEM_REDE_COMUM') return '<span class="bad" title="Nenhuma rede permite sacar na compra e depositar na venda">sem rede comum</span>';
-  if (w.status === 'DESCONHECIDO') return '<span class="mut" title="Sem dado de taxa de saque (preencher em fase6/withdraw-fees.json)">taxa n/d</span>';
-  return '<span class="mut" title="Consulta de taxa falhou ou demorou">erro</span>';
+  const s = d[side];
+  return `<div class="dp">Vol: ${fmtQ(s.topQty)} ${esc(r.symbol)}</div>
+    <div class="dp"><b>≈ ${fmtU(s.topUsdt)}</b> USDT neste preço</div>` +
+    (s.complete ? '' : `<div class="dp w" title="O book não tem liquidez para o ticket informado">ticket não completa</div>`);
+}
+
+// Status da rede: dá para transferir a moeda da corretora 1 (compra) para a corretora 2 (venda)?
+// Usa o resultado de fase6/withdraw.js (saque habilitado na compra + depósito habilitado na venda, numa rede em comum).
+function netStatusCell(r) {
+  if (!isSpotSpot(r)) return '<span class="mut" title="Futuros não exigem transferir a moeda entre corretoras">n/a (futuros)</span>';
+  const w = r.withdraw;
+  if (!w) return '<span class="mut" title="Status de rede consultado só nas 20 primeiras Spot x Spot">—</span>';
+  if (w.status === 'OK') {
+    return `<div><span class="st ok">✔ Liberada</span></div><div class="sub" title="fonte: ${esc(w.source || '')}">${esc(w.network)}</div>`;
+  }
+  if (w.status === 'SEM_REDE_COMUM') {
+    return '<div><span class="st no">✖ Indisponível</span></div><div class="sub">sem rede em comum com saque/depósito aberto</div>';
+  }
+  if (w.status === 'DESCONHECIDO') {
+    return '<div><span class="st unk">? Sem dado</span></div><div class="sub">confirmar nas corretoras</div>';
+  }
+  return '<div><span class="st unk">? Erro</span></div><div class="sub">consulta falhou ou demorou</div>';
 }
 
 function netCell(r) {
@@ -141,11 +176,30 @@ function netCell(r) {
   return `<span class="pill ${v >= 0 ? 'pos' : 'neg'}">${pct(v)}</span>${sub}`;
 }
 
+function depthDetail(r) {
+  const d = r.depth;
+  if (!d) return '';
+  if (d.status === 'PEND') return '<div class="h">Profundidade do book</div><div>calculando…</div>';
+  if (d.status !== 'OK') return `<div class="h">Profundidade do book</div><div>indisponível: ${esc(d.msg || 'sem dados')}</div>`;
+  const t = (data.tradeUsd || 0).toLocaleString('en-US');
+  const line = (lbl, ex, s) =>
+    `<li>${lbl} ${esc(ex.ex)}: topo ${fp(s.topPrice)} (${fmtQ(s.topQty)} ${esc(r.symbol)} ≈ ${fmtU(s.topUsdt)}) · preço médio p/ $${t}: <b>${fp(s.avg)}</b> · ${s.complete ? 'ticket completo' : '<span class="bad">ticket NÃO completa</span>'}</li>`;
+  const a = d.arb || {};
+  return '<div class="h">Profundidade do book</div><ul>' +
+    line('Compra', r.buy, d.buy) + line('Venda', r.sell, d.sell) +
+    `<li>Spread real do ticket $${t} (bruto, sem taxas): <b>${d.realSpreadPct == null ? 'n/d' : pct(d.realSpreadPct * 100)}</b></li>` +
+    `<li>Ticket máximo com lucro líquido: <b>${fmtU(a.maxUsdt)}</b>` +
+    (a.maxUsdt ? ` · compra média ${fp(a.avgBuy)} · venda média ${fp(a.avgSell)} · líquido ${a.netPct == null ? 'n/d' : pct(a.netPct * 100)} · lucro ≈ $${(a.profitUsdt || 0).toFixed(2)}` : '') +
+    '</li></ul>';
+}
+
 function detailHtml(r) {
   const parts = [];
   if (r.alerts && r.alerts.length) {
     parts.push('<div class="h">Alertas</div><ul>' + r.alerts.map((a) => `<li>${esc(a)}</li>`).join('') + '</ul>');
   }
+  const dd = depthDetail(r);
+  if (dd) parts.push(dd);
   const w = r.withdraw;
   if (isSpotSpot(r) && w) {
     let t;
@@ -158,7 +212,7 @@ function detailHtml(r) {
     else t = 'não foi possível consultar a taxa agora';
     parts.push(`<div class="h">Saque</div><div>${t}</div>`);
   }
-  parts.push(`<div class="h">Par</div><div>${esc(r.symbol)}${esc(pairLabel(r))} · ${r.venues || '?'} corretoras/mercados listam o ativo</div>`);
+  parts.push(`<div class="h">Par</div><div>${esc(r.symbol)}${esc(pairLabel(r))} · ${r.venues || '?'} corretoras/mercados listam o ativo · volume 24h: ${esc(r.buy.ex)} ${fmtU(r.buy.vol)} / ${esc(r.sell.ex)} ${fmtU(r.sell.vol)}</div>`);
   return parts.join('');
 }
 
@@ -172,15 +226,18 @@ function render() {
     .map((e) => `<span class="chip ${e.state}" title="${e.state === 'ok' ? 'ok' : e.state === 'warn' ? 'um dos mercados falhou' : 'indisponível'}">${esc(e.name)}</span>`).join('') +
     '<span class="chip erro" title="sem API pública confirmada">Ourbit</span>';
   $('live').textContent = `${rows.length} oportunidades · atualizado ${new Date(data.updatedAt).toLocaleTimeString('pt-BR')}` +
-    (data.fx ? ` · USDT/BRL ${data.fx.toFixed(2)}` : '') + (data.tradeUsd ? ` · ticket $${data.tradeUsd.toLocaleString('en-US')}` : '');
+    (data.fx ? ` · USDT/BRL ${data.fx.toFixed(2)}` : '') + (data.tradeUsd ? ` · ticket $${data.tradeUsd.toLocaleString('en-US')}` : '') +
+    (data.tolPct ? ` · tol. ${data.tolPct}%` : '');
 
-  // melhor agora: ignora rotas sem rede de saque em comum e as que ficam negativas após o saque
-  const viable = rows.filter((r) => !(r.withdraw && r.withdraw.status === 'SEM_REDE_COMUM') && finalNet(r) > 0);
+  // melhor agora: ignora rotas sem rede de saque em comum, as que ficam negativas após o saque e as sem lucro no book
+  const viable = rows.filter((r) => !(r.withdraw && r.withdraw.status === 'SEM_REDE_COMUM') && finalNet(r) > 0 &&
+    !(depthOk(r) && !(r.depth.arb && r.depth.arb.maxUsdt)));
   const best = viable[0], box = $('best');
   if (best) {
     box.style.display = 'block';
+    const cap = depthOk(best) && best.depth.arb && best.depth.arb.maxUsdt ? ` · máx. c/ lucro <b>${fmtU(best.depth.arb.maxUsdt)}</b>` : '';
     box.innerHTML = `<b>MELHOR AGORA:</b> ${esc(best.symbol)}${esc(pairLabel(best))} — comprar na <b>${esc(best.buy.ex)} (${mk(best.buy.market)})</b> a ${fmtP(best.buy.price)},
-      vender na <b>${esc(best.sell.ex)} (${mk(best.sell.market)})</b> a ${fmtP(best.sell.price)} · spread ${pct(best.gross)} · líquido <b>${pct(finalNet(best))}</b>${wOk(best) ? ' (após saque)' : ''}`;
+      vender na <b>${esc(best.sell.ex)} (${mk(best.sell.market)})</b> a ${fmtP(best.sell.price)} · spread ${pct(best.gross)} · líquido <b>${pct(finalNet(best))}</b>${wOk(best) ? ' (após saque)' : ''}${cap}`;
   } else box.style.display = 'none';
 
   $('rows').innerHTML = rows.map((r, i) => {
@@ -190,16 +247,15 @@ function render() {
     <tr class="r" data-k="${esc(k)}">
       <td><span class="rank">${i + 1}</span><span class="coin">${esc(r.symbol)}<small>${esc(pairLabel(r))}</small></span></td>
       <td><div class="ex">${esc(r.buy.ex)}<span class="mk">(${mk(r.buy.market)})</span><span class="tag buy">BUY</span></div>
-          <div class="price">${fmtP(r.buy.price)}</div><div class="sub">Vol: ${fmtU(r.buy.vol)}</div></td>
+          <div class="price">${fmtP(r.buy.price)}</div>${bookLines(r, 'buy')}</td>
       <td><div class="ex">${esc(r.sell.ex)}<span class="mk">(${mk(r.sell.market)})</span><span class="tag sell">SELL</span></div>
-          <div class="price">${fmtP(r.sell.price)}</div><div class="sub">Vol: ${fmtU(r.sell.vol)}</div></td>
+          <div class="price">${fmtP(r.sell.price)}</div>${bookLines(r, 'sell')}</td>
+      <td>${netStatusCell(r)}</td>
       <td><span class="pill ${r.gross >= 0 ? 'pos' : 'neg'}">${pct(r.gross)}</span></td>
       <td class="mut">${r.fees.toFixed(3)}%</td>
-      <td>${wdCell(r)}</td>
       <td>${netCell(r)}</td>
-      <td class="mut">${fmtU(r.liquidity)}</td>
       <td>${nAl ? `<span class="alert">⚠ ${nAl} ${open ? '▲' : '▼'}</span>` : ''}</td>
-    </tr>${open ? `<tr class="det"><td colspan="9">${detailHtml(r)}</td></tr>` : ''}`;
+    </tr>${open ? `<tr class="det"><td colspan="8">${detailHtml(r)}</td></tr>` : ''}`;
   }).join('');
 }
 
@@ -209,6 +265,7 @@ async function load() {
       min: $('min').value || '0',
       minvol: $('minvol').value || '0',
       ticket: $('ticket').value || '1000',
+      tol: $('tol').value || '0.5',
       mercado: $('mercado').value,
       corretora: $('corretora').value,
       semvol: $('semvol').checked ? '1' : '0',
@@ -225,7 +282,7 @@ async function load() {
 let t = null;
 const reload = () => { clearTimeout(t); t = setTimeout(load, 300); };
 $('q').addEventListener('input', render);
-['min', 'minvol', 'ticket'].forEach((id) => $(id).addEventListener('input', reload));
+['min', 'minvol', 'ticket', 'tol'].forEach((id) => $(id).addEventListener('input', reload));
 ['mercado', 'corretora', 'semvol'].forEach((id) => $(id).addEventListener('change', load));
 $('rows').addEventListener('click', (ev) => {
   const tr = ev.target.closest('tr.r');
