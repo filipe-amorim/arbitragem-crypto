@@ -5,6 +5,8 @@
 
 const fs = require('fs');
 const path = require('path');
+// Fase 8: dados privados (chave API somente leitura) têm prioridade sobre a API pública
+const priv = require('../fase8/private');
 
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // tabela manual (só taxa): renova a cada 6h
 // Fase 7: dado vindo de API traz o STATUS da rede (saque/depósito aberto), que muda a qualquer hora → 5 min
@@ -138,6 +140,11 @@ async function getNetworks(exRaw, coinRaw) {
   const ex = exKey(exRaw);
   const coin = String(coinRaw || '').toUpperCase();
   const key = `${ex}:${coin}`;
+  // Fase 8: com chave configurada, usa o status/taxa da própria conta (fonte 'api' = status real)
+  const pl = priv.networksFor(String(exRaw || '').toLowerCase(), coin);
+  if (pl.length) {
+    return { source: 'api', list: pl.map((x) => ({ ...x, network: norm(x.network) })) }; // cache próprio da Fase 8 (10 min)
+  }
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < hit.ttl) return hit.val;
 

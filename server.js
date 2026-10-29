@@ -27,6 +27,9 @@
 // ---------------------------------------------------------------------------
 
 // Express: biblioteca que cria o servidor web e define as rotas (endereços).
+// FASE 8: carrega as chaves API do .env (somente leitura). Sem .env = segue só com dados públicos.
+require('dotenv').config({ quiet: true });
+
 const express = require('express');
 
 // Funções que buscam cotação (bid/ask) em cada corretora.
@@ -49,6 +52,9 @@ const app = express();
 // caso contrário, usa 3000. Para trocar: no PowerShell, $env:PORT=4000; npm start
 const PORT = process.env.PORT || 3000;
   app.use('/api', require('./scanner'));
+
+  // FASE 8: diagnóstico das chaves (GET /api/private/health) — nunca devolve as chaves
+  app.use('/api/private', require('./fase8/router'));
 
   // FASE 6: 16 corretoras (Spot/Futuros). Isolado em ./fase6, não mexe nas rotas antigas.
 const { getQuotesCached } = require('./fase6/exchanges');
@@ -210,4 +216,7 @@ setInterval(logar, 60 * 1000);  // depois, 1 linha por minuto (1.440/dia)
 // 7. INICIA O SERVIDOR
 // ---------------------------------------------------------------------------
 // Fica escutando na porta definida e avisa no terminal quando está no ar.
+// FASE 8: atualiza redes/taxas privadas a cada 10 min em segundo plano
+require('./fase8/private').start();
+
 app.listen(PORT, () => console.log(`Rodando em http://localhost:${PORT}`));
