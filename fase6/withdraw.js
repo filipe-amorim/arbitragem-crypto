@@ -6,7 +6,9 @@
 const fs = require('fs');
 const path = require('path');
 
-const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // taxas de saque mudam pouco: renova a cada 6h
+const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // tabela manual (só taxa): renova a cada 6h
+// Fase 7: dado vindo de API traz o STATUS da rede (saque/depósito aberto), que muda a qualquer hora → 5 min
+const CACHE_TTL_API_MS = 5 * 60 * 1000;
 const cache = new Map(); // "CORRETORA:MOEDA" -> { at, val }
 
 // id de corretora padronizado: 'gate.io' / 'gateio' / 'GateIO' -> 'GATEIO'
@@ -52,6 +54,18 @@ async function getJson(url) {
   return r.json();
 }
 
+// XT: uma chamada traz todas as moedas → cache único (evita 1 requisição por moeda)
+let xtCache = { at: 0, list: null, p: null };
+async function xtAll() {
+  if (xtCache.list && Date.now() - xtCache.at < CACHE_TTL_API_MS) return xtCache.list;
+  if (!xtCache.p) {
+    xtCache.p = getJson('https://sapi.xt.com/v4/public/wallet/support/currency')
+      .then((r) => { xtCache = { at: Date.now(), list: Array.isArray(r.result) ? r.result : [], p: null }; return xtCache.list; })
+      .catch((e) => { xtCache.p = null; throw e; });
+  }
+  return xtCache.p;
+}
+
 // ---------- fetchers públicos (sem chave de API) ----------
 // Retorno padrão: [{ network, fee (em moeda), withdraw: bool, deposit: bool }]
 const FETCHERS = {
@@ -66,11 +80,11 @@ const FETCHERS = {
   },
   HTX: async (coin) => {
     const r = await getJson(`https://api.huobi.pro/v2/reference/currencies?currency=${coin.toLowerCase()}`);
+    // Fase 7: mantém todas as redes (status); taxa só quando é fixa (senão NaN = taxa desconhecida)
     return (r.data?.[0]?.chains || [])
-      .filter((c) => c.withdrawFeeType === 'fixed')
       .map((c) => ({
         network: norm(c.baseChainProtocol || c.displayName),
-        fee: Number(c.transactFeeWithdraw),
+        fee: c.withdrawFeeType === 'fixed' ? Number(c.transactFeeWithdraw) : NaN,
         withdraw: c.withdrawStatus === 'allowed',
         deposit: c.depositStatus === 'allowed',
       }));
@@ -82,6 +96,27 @@ const FETCHERS = {
       fee: Number(c.withdrawFee),
       withdraw: String(c.withdrawable) === 'true',
       deposit: String(c.rechargeable) === 'true',
+    }));
+  },
+  // Fase 7: Gate.io — endpoint público de redes por moeda (traz status; não traz taxa)
+  GATE: async (coin) => {
+    const r = await getJson(`https://api.gateio.ws/api/v4/wallet/currency_chains?currency=${coin}`);
+    return (Array.isArray(r) ? r : []).map((c) => ({
+      network: norm(c.chain || c.name_en),
+      fee: NaN,
+      withdraw: !(Number(c.is_withdraw_disabled) || Number(c.is_disabled)),
+      deposit: !(Number(c.is_deposit_disabled) || Number(c.is_disabled)),
+    }));
+  },
+  // Fase 7: XT.com — lista pública de moedas com redes (status + taxa). Baixa a lista toda e guarda 5 min.
+  XT: async (coin) => {
+    const all = await xtAll();
+    const c = all.find((x) => String(x.currency || '').toUpperCase() === coin);
+    return (c?.supportChains || []).map((n) => ({
+      network: norm(n.chain),
+      fee: n.withdrawFeeAmount != null ? Number(n.withdrawFeeAmount) : NaN,
+      withdraw: n.withdrawEnabled === true || String(n.withdrawEnabled) === 'true',
+      deposit: n.depositEnabled === true || String(n.depositEnabled) === 'true',
     }));
   },
   WHITEBIT: async (coin) => {
@@ -126,15 +161,56 @@ async function getNetworks(exRaw, coinRaw) {
     }
   }
   // resultado vazio: tenta de novo em 5 min (falha momentânea não trava 6h)
-  cache.set(key, { at: Date.now(), val, ttl: val.list.length ? CACHE_TTL_MS : 5 * 60 * 1000 });
+  cache.set(key, { at: Date.now(), val, ttl: !val.list.length ? 5 * 60 * 1000 : val.source === 'api' ? CACHE_TTL_API_MS : CACHE_TTL_MS });
   return val;
+}
+
+// ---------- Fase 7: status da rede por ponta (bolinhas na tela) ----------
+// state: 'g' = verde (liberado), 'y' = amarelo (não conseguiu checar), 'r' = vermelho (bloqueado)
+// Só a fonte 'api' traz status real. Tabela manual tem só taxa → amarelo.
+const uniq = (a) => [...new Set(a)];
+const sameNet = (a, b) => a === b || a === 'ANY' || b === 'ANY';
+
+function sideStatus(src, dst) {
+  const buy = (() => {
+    if (src.source !== 'api') {
+      return { state: 'y', msg: src.list.length
+        ? 'Corretora sem API pública de status: há só a taxa na tabela manual. Confirme o saque no site da corretora.'
+        : 'Não foi possível checar: a corretora não informa o status de saque sem chave de API (ou a consulta falhou).' };
+    }
+    const w = uniq(src.list.filter((x) => x.withdraw).map((x) => x.network));
+    if (!w.length) return { state: 'r', msg: 'Saque SUSPENSO em todas as redes (' + uniq(src.list.map((x) => x.network)).join(', ') + ').' };
+    return { state: 'g', msg: 'Saque aberto nas redes: ' + w.join(', ') + '.', nets: w };
+  })();
+
+  const sell = (() => {
+    if (dst.source !== 'api') {
+      return { state: 'y', msg: dst.list.length
+        ? 'Corretora sem API pública de status: há só a taxa na tabela manual. Confirme o depósito no site da corretora.'
+        : 'Não foi possível checar: a corretora não informa o status de depósito sem chave de API (ou a consulta falhou).' };
+    }
+    const d = uniq(dst.list.filter((x) => x.deposit).map((x) => x.network));
+    if (!d.length) return { state: 'r', msg: 'Depósito SUSPENSO em todas as redes (' + uniq(dst.list.map((x) => x.network)).join(', ') + ').' };
+    if (buy.state === 'g') {
+      const common = uniq(d.filter((n) => buy.nets.some((s) => sameNet(s, n))));
+      if (common.length) return { state: 'g', msg: 'Depósito aberto em rede compatível com o saque da compra: ' + common.join(', ') + '.' };
+      return { state: 'y', msg: 'Depósito aberto (' + d.join(', ') + '), mas nenhuma rede bate com o saque da compra (' +
+        buy.nets.join(', ') + '). Pode ser só nome de rede diferente entre corretoras: confirme manualmente.' };
+    }
+    return { state: 'g', msg: 'Depósito aberto nas redes: ' + d.join(', ') + '.' +
+      (buy.state === 'y' ? ' (Rede da compra não verificada.)' : '') };
+  })();
+
+  delete buy.nets;
+  return { buy, sell };
 }
 
 // ---------- melhor rota de saque para uma oportunidade Spot x Spot ----------
 // spreadNetPct: spread já líquido das taxas taker (em %), vindo do cálculo existente.
 async function bestRoute({ coin, buyEx, sellEx, buyPrice, tradeUsd, spreadNetPct }) {
   const [src, dst] = await Promise.all([getNetworks(buyEx, coin), getNetworks(sellEx, coin)]);
-  if (!src.list.length || !dst.list.length) return { status: 'DESCONHECIDO' };
+  const net = sideStatus(src, dst); // Fase 7: status por ponta, vai em todas as respostas
+  if (!src.list.length || !dst.list.length) return { status: 'DESCONHECIDO', net };
 
   const cands = [];
   for (const s of src.list) {
@@ -149,7 +225,11 @@ async function bestRoute({ coin, buyEx, sellEx, buyPrice, tradeUsd, spreadNetPct
       feeUsd: s.fee * buyPrice,
     });
   }
-  if (!cands.length) return { status: 'SEM_REDE_COMUM' };
+  if (!cands.length) {
+    // rede em comum existe, mas a taxa não é informada (ex.: Gate.io) → taxa desconhecida, não "sem rede"
+    const openCommon = src.list.some((s) => s.withdraw && dst.list.some((d) => d.deposit && sameNet(s.network, d.network)));
+    return { status: openCommon ? 'DESCONHECIDO' : 'SEM_REDE_COMUM', net };
+  }
 
   cands.sort((a, b) => a.feeUsd - b.feeUsd);
   const best = cands[0];
@@ -167,7 +247,14 @@ async function bestRoute({ coin, buyEx, sellEx, buyPrice, tradeUsd, spreadNetPct
     // ticket mínimo (US$) para o saque não comer todo o spread
     minTicketUsd: spreadNetPct > 0 ? best.feeUsd / (spreadNetPct / 100) : null,
     viavel: netPct > 0,
+    net,
   };
 }
 
-module.exports = { getNetworks, bestRoute, norm };
+// Fase 7.2: só o status por ponta (linhas com Futuros, onde não se calcula custo de saque)
+async function netStatus({ coin, buyEx, sellEx }) {
+  const [src, dst] = await Promise.all([getNetworks(buyEx, coin), getNetworks(sellEx, coin)]);
+  return sideStatus(src, dst);
+}
+
+module.exports = { getNetworks, bestRoute, sideStatus, netStatus, norm };

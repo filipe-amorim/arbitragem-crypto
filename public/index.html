@@ -78,6 +78,21 @@
   tr.r.novo td{animation:novo 2.5s ease-out}
   .errbar{margin:10px 20px 0;padding:8px 12px;border:1px solid var(--sell);border-radius:8px;color:var(--sell);font-size:12px;display:none}
   .empty{padding:24px;text-align:center;color:var(--mut)}
+  /* Fase 7: bolinha de status da rede ao lado do nome da corretora */
+  .nd{display:inline-block;width:9px;height:9px;border-radius:50%;margin-left:6px;vertical-align:middle;cursor:help;
+      box-shadow:0 0 0 2px rgba(255,255,255,.04)}
+  .nd.g{background:var(--buy);box-shadow:0 0 6px rgba(34,197,139,.55)}
+  .nd.y{background:var(--warn);box-shadow:0 0 6px rgba(232,163,61,.5)}
+  .nd.r{background:var(--sell);box-shadow:0 0 6px rgba(240,87,92,.55)}
+  .nd.p{background:var(--warn);opacity:.45;animation:pisca 1s ease-in-out infinite alternate}
+  @keyframes pisca{to{opacity:1}}
+  #tip{position:fixed;z-index:50;max-width:320px;background:#16161a;border:1px solid #2c2c33;border-radius:8px;padding:9px 11px;
+       font-size:12px;line-height:1.4;color:#d8d8dc;pointer-events:none;display:none;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+  #tip .t{font-weight:700;margin-bottom:3px}
+  #tip .t.g{color:var(--buy)} #tip .t.y{color:var(--warn)} #tip .t.r{color:var(--sell)}
+  #tip .m{color:var(--mut);font-size:11px;margin-top:4px}
+  .nd-leg{display:inline-flex;align-items:center;gap:4px;margin-right:10px}
+  .nd-leg .nd{margin-left:0;cursor:default}
 </style>
 </head>
 <body>
@@ -91,6 +106,11 @@
       <option value="mixed">Spot x Futuros</option>
     </select>
     <select id="corretora" title="Corretora em uma das pontas"><option value="">Todas as corretoras</option></select>
+    <select id="rede" title="Filtro pelo status da rede (bolinhas).">
+      <option value="all">Rede: todas</option>
+      <option value="nored">Rede: sem vermelho</option>
+      <option value="green">Rede: só verde</option>
+    </select>
     <label class="fld" title="Mostra só pares cujo spread bruto (antes das taxas) entre as corretoras é maior ou igual a este valor. Vazio = sem filtro.">
       <span>Spread bruto ≥</span><input id="gmin" type="number" step="0.5" min="0" value="0"><span>%</span>
     </label>
@@ -101,20 +121,23 @@
 <div class="errbar" id="errbar"></div>
 
 
+<div id="tip"></div>
 <div class="wrap" id="wrap">
   <table>
     <thead><tr>
       <th>Moeda</th><th>Corretora 1 (comprar)</th><th>Corretora 2 (vender)</th>
-      <th>Status da rede</th>
       <th>Spread bruto</th><th>Taxas</th><th>Lucro líquido</th><th>Alertas</th>
     </tr></thead>
     <tbody id="rows"></tbody>
   </table>
 </div>
-<footer>(S) = Spot, (F) = Futuros. Taxas = taker compra + taxa taker venda (confira em fase6/fees.js). O <b>lucro líquido</b> já desconta o saque quando ele é conhecido (Spot x Spot, 20 primeiras linhas), sobre o ticket informado; o detalhe do saque e do ticket máximo com lucro aparece ao clicar na linha.
-<br><b>Status da rede</b> = se dá para transferir a moeda da corretora 1 para a 2: <b>✔ Liberada</b> (existe rede em comum com saque aberto na compra e depósito aberto na venda), <b>✖ Indisponível</b> (nenhuma rede serve), <b>? Sem dado</b> (a corretora não informa; confirme manualmente). O dado vem de fase6/withdraw.js e pode não ser em tempo real nas corretoras sem API.
+<footer>(S) = Spot, (F) = Futuros. Taxas = taker compra + taxa taker venda (confira em fase6/fees.js). O <b>lucro líquido</b> já desconta o saque quando ele é conhecido (Spot x Spot), sobre o ticket informado; o detalhe do saque e do ticket máximo com lucro aparece ao clicar na linha.
+<br><b>Bolinha ao lado da corretora (todas as linhas da tela)</b> = status da rede. Na <b>compra</b>: dá para sacar a moeda? Na <b>venda</b>: dá para depositar numa rede compatível?
+<span class="nd-leg"><i class="nd g"></i>verde = liberado</span><span class="nd-leg"><i class="nd y"></i>amarelo = não conseguiu checar</span><span class="nd-leg"><i class="nd r"></i>vermelho = bloqueado (saque/depósito suspenso)</span>
+Passe o mouse na bolinha para ver o motivo. Status real hoje só nas corretoras com API pública (HTX, KuCoin, Bitget, WhiteBIT, Gate.io, XT.com); as demais ficam amarelas até entrarem as chaves de API. Em pontas de Futuros a bolinha é só referência (a operação não exige transferência). O status é consultado apenas para as linhas que estão na tela.
 <br><b>Book (25 primeiras linhas):</b> sob cada preço, <b>Vol</b> = quantidade de moedas oferecida no melhor preço do order book e <b>≈ $</b> = preço × quantidade, ou seja, quanto dá para negociar em USDT naquele preço. O book é uma foto de ~5 s e pode mudar rápido em moedas ilíquidas. Linhas sem book mostram o volume 24h. Não inclui funding nem câmbio BRL↔USDT. Confirme moeda e rede nas duas corretoras antes de operar.
-<br><b>⟳ s</b> (ao lado do spread) = de quanto em quanto tempo a tabela recebe preços novos. Bolinha verde até 3 s, amarela até 6 s, vermelha acima. Passe o mouse para ver o detalhe: tempo para buscar as 15 corretoras, idade dos preços e tempo do servidor. Preço e spread atualizam a cada ciclo; status da rede/saque a cada 60 s por rota; book a cada ~4 s nas 25 primeiras. Linha com faixa verde = acabou de entrar no filtro.
+<br><b>⟳ s</b> (ao lado do spread) = de quanto em quanto tempo a tabela recebe preços novos. Bolinha verde até 3 s, amarela até 6 s, vermelha acima. Passe o mouse para ver o detalhe: tempo para buscar as 15 corretoras, idade dos preços e tempo do servidor. Preço e spread atualizam a cada ciclo; status da rede/saque a cada 60 s por rota (dado da corretora renovado a cada 5 min); book a cada ~4 s nas 25 primeiras. Linha com faixa verde = acabou de entrar no filtro.
+<br><b>Rede:</b> <i>sem vermelho</i> esconde as linhas com alguma bolinha vermelha (saque ou depósito suspenso); <i>só verde</i> mostra apenas as linhas com as duas bolinhas verdes. Vale para todas as linhas, inclusive Futuros. A escolha fica salva no navegador.
 <br><b>Corretora:</b> mostra só oportunidades em que a corretora escolhida está na compra ou na venda. <b>Spread bruto ≥ %:</b> diferença entre o preço de venda e o de compra, antes das taxas. Parâmetros fixos (editáveis no topo do script, objeto CFG): ticket de referência US$ 1.000, liquidez mínima US$ 50 mil em 24h nas duas pontas, tolerância do book 0,5%.</footer>
 
 <script>
@@ -176,23 +199,61 @@ function bookLines(r, side) {
     (s.complete ? '' : `<div class="dp w" title="O book não tem liquidez para o ticket informado">ticket não completa</div>`);
 }
 
-// Status da rede: dá para transferir a moeda da corretora 1 (compra) para a corretora 2 (venda)?
-// Usa o resultado de fase6/withdraw.js (saque habilitado na compra + depósito habilitado na venda, numa rede em comum).
-function netStatusCell(r) {
-  if (!isSpotSpot(r)) return '<span class="mut" title="Futuros não exigem transferir a moeda entre corretoras">n/a (futuros)</span>';
+// Fase 7: bolinha de status da rede em cada ponta (substitui a coluna "Status da rede").
+// Compra = dá para SACAR a moeda da corretora 1? Venda = dá para DEPOSITAR na corretora 2 (numa rede compatível)?
+// Verde = liberado · Amarelo = não conseguiu checar · Vermelho = bloqueado. Só existe em Spot x Spot.
+const ND_LABEL = { g: 'Liberado', y: 'Não foi possível checar', r: 'Bloqueado' };
+function netInfo(r, side) {
+  // Fase 7.2: toda linha na tela tem bolinha (Spot e Futuros)
   const w = r.withdraw;
-  if (!w) return '<span class="mut" title="Status de rede consultado só nas 20 primeiras Spot x Spot">—</span>';
-  if (w.status === 'PEND') return '<span class="mut">verificando…</span>';
-  if (w.status === 'OK') {
-    return `<div><span class="st ok">✔ Liberada</span></div><div class="sub" title="fonte: ${esc(w.source || '')}">${esc(w.network)}</div>`;
-  }
-  if (w.status === 'SEM_REDE_COMUM') {
-    return '<div><span class="st no">✖ Indisponível</span></div><div class="sub">sem rede em comum com saque/depósito aberto</div>';
-  }
-  if (w.status === 'DESCONHECIDO') {
-    return '<div><span class="st unk">? Sem dado</span></div><div class="sub">confirmar nas corretoras</div>';
-  }
-  return '<div><span class="st unk">? Erro</span></div><div class="sub">consulta falhou ou demorou</div>';
+  if (!w || w.status === 'PEND') return { state: 'p', msg: 'Verificando a rede… (consulta em segundo plano)' };
+  const n = w.net && w.net[side];
+  if (!n) return { state: 'y', msg: 'Não foi possível checar o status da rede.' };
+  return n;
+}
+function netDot(r, side) {
+  const i = netInfo(r, side);
+  if (!i) return '';
+  return `<i class="nd ${i.state}" data-k="${esc(rowKey(r))}" data-side="${side}"></i>`;
+}
+function tipHtml(r, side) {
+  const i = netInfo(r, side);
+  if (!i) return '';
+  const ex = r[side].ex, coin = r.symbol;
+  const fut = r[side].market !== 'spot';
+  const head = (side === 'buy' ? `Saque de ${coin} na ${ex} (compra` : `Depósito de ${coin} na ${ex} (venda`) + (fut ? ', Futuros)' : ')');
+  const lbl = i.state === 'p' ? 'Verificando…' : ND_LABEL[i.state];
+  const w = r.withdraw || {};
+  const ago = w.checkedAt ? Math.round((Date.now() - w.checkedAt) / 1000) : null;
+  const meta = [ago != null ? `checado há ${ago} s` : '', w.status === 'OK' && w.network ? `rede mais barata: ${w.network}` : '']
+    .filter(Boolean).join(' · ');
+  return `<div class="t ${i.state === 'p' ? 'y' : i.state}">● ${esc(lbl)}</div><div>${esc(head)}</div>` +
+    `<div style="margin-top:4px">${esc(i.msg || '')}</div>` +
+    (fut ? '<div class="m">Ponta em Futuros: a operação não exige transferir a moeda; status da rede da corretora mostrado para referência.</div>' : '') +
+    (meta ? `<div class="m">${esc(meta)}</div>` : '');
+}
+let tipTarget = null; // { k, side } da bolinha sob o mouse
+function showTip(el, x, y) {
+  const r = data && data.rows.find((q) => rowKey(q) === el.dataset.k);
+  const tip = $('tip');
+  if (!r) { tip.style.display = 'none'; return; }
+  tip.innerHTML = tipHtml(r, el.dataset.side);
+  tip.style.display = 'block';
+  const W = tip.offsetWidth, H = tip.offsetHeight;
+  tip.style.left = Math.min(x + 14, window.innerWidth - W - 8) + 'px';
+  tip.style.top = (y + 16 + H > window.innerHeight ? y - H - 10 : y + 16) + 'px';
+}
+document.addEventListener('mousemove', (ev) => {
+  const el = ev.target.closest && ev.target.closest('.nd[data-k]');
+  if (!el) { tipTarget = null; $('tip').style.display = 'none'; return; }
+  tipTarget = { k: el.dataset.k, side: el.dataset.side, x: ev.clientX, y: ev.clientY };
+  showTip(el, ev.clientX, ev.clientY);
+});
+// a tabela é redesenhada a cada ~1 s: mantém o balão com o dado novo
+function refreshTip() {
+  if (!tipTarget) return;
+  const el = document.querySelector(`.nd[data-k="${CSS.escape(tipTarget.k)}"][data-side="${tipTarget.side}"]`);
+  if (el) showTip(el, tipTarget.x, tipTarget.y); else { tipTarget = null; $('tip').style.display = 'none'; }
 }
 
 function netCell(r) {
@@ -237,9 +298,13 @@ function detailHtml(r) {
         + (w.viavel ? '' : ' · <span class="bad">inviável neste ticket</span>');
     } else if (w.status === 'SEM_REDE_COMUM') t = 'nenhuma rede em comum com saque na compra e depósito na venda';
     else if (w.status === 'DESCONHECIDO') t = 'taxa de saque desconhecida em uma das corretoras';
+    else if (w.status === 'PEND') t = 'verificando…';
     else t = 'não foi possível consultar a taxa agora';
     parts.push(`<div class="h">Saque</div><div>${t}</div>`);
+
   }
+  const nb = netInfo(r, 'buy'), ns = netInfo(r, 'sell');
+  parts.push(`<div class="h">Status da rede</div><ul><li>Compra (${esc(r.buy.ex)}): ${esc(nb.msg || '')}</li><li>Venda (${esc(r.sell.ex)}): ${esc(ns.msg || '')}</li></ul>`);
   parts.push(`<div class="h">Par</div><div>${esc(r.symbol)}${esc(pairLabel(r))} · ${r.venues || '?'} corretoras/mercados listam o ativo · volume 24h: ${esc(r.buy.ex)} ${fmtU(r.buy.vol)} / ${esc(r.sell.ex)} ${fmtU(r.sell.vol)}</div>`);
   return parts.join('');
 }
@@ -247,14 +312,21 @@ function detailHtml(r) {
 // Filtros atuais da tela
 function filters() {
   const g = parseFloat(String($('gmin').value).replace(',', '.'));
-  return { gmin: isFinite(g) ? g : null, mercado: $('mercado').value, corretora: $('corretora').value };
+  return { gmin: isFinite(g) ? g : null, mercado: $('mercado').value, corretora: $('corretora').value, rede: $('rede').value };
 }
 
 // Aplica os filtros também no navegador: a tabela responde na hora, sem esperar o servidor
 // (o servidor filtra de novo e devolve o melhor par de cada moeda já considerando a corretora/spread escolhidos).
+// Fase 7.1: filtro de rede (só no navegador). 'nored' = esconde linha com qualquer bolinha vermelha;
+// 'green' = mostra só linhas com as duas bolinhas verdes. Vale para Spot e Futuros.
+function redeOk(r, modo) {
+  if (modo === 'all') return true;
+  const st = [netInfo(r, 'buy'), netInfo(r, 'sell')].map((i) => i && i.state);
+  return modo === 'nored' ? !st.includes('r') : st.every((x) => x === 'g');
+}
 function applyFilters(rows) {
   const f = filters();
-  return rows.filter((r) =>
+  return rows.filter((r) => redeOk(r, f.rede) &&
     (f.gmin == null || r.gross >= f.gmin) &&
     (!f.corretora || r.buy.id === f.corretora || r.sell.id === f.corretora) &&
     (f.mercado === 'all' || (f.mercado === 'mixed' ? r.buy.market !== r.sell.market
@@ -271,7 +343,7 @@ function render() {
     '<span class="chip erro" title="sem API pública confirmada">Ourbit</span>';
 
   if (!rows.length) {
-    $('rows').innerHTML = '<tr><td colspan="8" class="empty">Nenhuma oportunidade com os filtros atuais.</td></tr>';
+    $('rows').innerHTML = '<tr><td colspan="7" class="empty">Nenhuma oportunidade com os filtros atuais.</td></tr>';
     prevKeys = new Set();
     return;
   }
@@ -283,18 +355,18 @@ function render() {
     return `
     <tr class="r${isNew ? ' novo' : ''}" data-k="${esc(k)}">
       <td><span class="rank">${i + 1}</span><span class="coin">${esc(r.symbol)}<small>${esc(pairLabel(r))}</small></span></td>
-      <td><div class="ex">${esc(r.buy.ex)}<span class="mk">(${mk(r.buy.market)})</span><span class="tag buy">BUY</span></div>
+      <td><div class="ex">${esc(r.buy.ex)}${netDot(r, 'buy')}<span class="mk">(${mk(r.buy.market)})</span><span class="tag buy">BUY</span></div>
           <div class="price">${fmtP(r.buy.price)}</div>${bookLines(r, 'buy')}</td>
-      <td><div class="ex">${esc(r.sell.ex)}<span class="mk">(${mk(r.sell.market)})</span><span class="tag sell">SELL</span></div>
+      <td><div class="ex">${esc(r.sell.ex)}${netDot(r, 'sell')}<span class="mk">(${mk(r.sell.market)})</span><span class="tag sell">SELL</span></div>
           <div class="price">${fmtP(r.sell.price)}</div>${bookLines(r, 'sell')}</td>
-      <td>${netStatusCell(r)}</td>
       <td><span class="pill ${r.gross >= 0 ? 'pos' : 'neg'}">${pct(r.gross)}</span></td>
       <td class="mut">${r.fees.toFixed(3)}%</td>
       <td>${netCell(r)}</td>
       <td>${nAl ? `<span class="alert">⚠ ${nAl} ${open ? '▲' : '▼'}</span>` : ''}</td>
-    </tr>${open ? `<tr class="det"><td colspan="8">${detailHtml(r)}</td></tr>` : ''}`;
+    </tr>${open ? `<tr class="det"><td colspan="7">${detailHtml(r)}</td></tr>` : ''}`;
   }).join('');
   prevKeys = keysNow;
+  refreshTip();
 }
 
 // 6.4b: indicador ⟳ — tempo real entre preços novos na tela
@@ -362,6 +434,12 @@ function onFilter(delay) {
 }
 $('gmin').addEventListener('input', () => onFilter(400));
 ['mercado', 'corretora'].forEach((id) => $(id).addEventListener('change', () => onFilter(0)));
+// rede: filtro local, não precisa ir ao servidor — redesenha na hora e lembra a escolha
+try { const v = localStorage.getItem('filtroRede'); if (v) $('rede').value = v; } catch (e) {}
+$('rede').addEventListener('change', () => {
+  try { localStorage.setItem('filtroRede', $('rede').value); } catch (e) {}
+  flashOff = true; render();
+});
 $('rows').addEventListener('click', (ev) => {
   const tr = ev.target.closest('tr.r');
   if (!tr) return;

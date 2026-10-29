@@ -1,4 +1,9 @@
-// scanner.js — FASE 6.4b (substitui o da 6.4)
+// scanner.js — FASE 7 (status da rede por ponta: bolinhas verde/amarela/vermelha ao lado de cada corretora)
+// Fase 7: saque/status agora consultado em TODAS as linhas Spot x Spot (antes só nas 20 primeiras).
+//         Cada linha recebe row.withdraw.net = { buy:{state,msg}, sell:{state,msg} } (state g/y/r).
+// Fase 7.2: status da rede em TODAS as linhas que vão para a tela (Spot e Futuros) — só nelas, nada além.
+//           Spot x Spot: rota + custo de saque + status. Linhas com Futuros: só o status (sem custo).
+// --- histórico: FASE 6.4b ---
 // Mudanças de velocidade:
 //  1) Cotações buscadas num CICLO CONTÍNUO em segundo plano (a cada QUOTES_INTERVAL_MS).
 //     A rota responde na hora com a última foto: a tela nunca espera as 15 corretoras.
@@ -11,7 +16,7 @@ const express = require('express');
 const router = express.Router();
 const { getQuotesCached, NAMES } = require('./fase6/exchanges');
 const { findOpportunities } = require('./fase6/opportunities');
-const { bestRoute } = require('./fase6/withdraw');
+const { bestRoute, netStatus } = require('./fase6/withdraw');
 const { analyze } = require('./fase6/depth');
 
 // --- Fase 6.4b: ciclo de cotações ---
@@ -20,9 +25,9 @@ const QUOTES_MAX_AGE_MS = 1000;   // passado ao getQuotesCached: abaixo disso el
 
 // --- Fase 6.2 ---
 const TRADE_USD_DEFAULT = 1000;   // ticket de referência (US$); sobrescreva com ?ticket=500
-const WITHDRAW_TOP = 20;          // saque/rede só nas N primeiras Spot x Spot
+const WITHDRAW_TOP = 500;         // Fase 7: todas as Spot x Spot (o cache por corretora:moeda evita excesso de chamadas)
 const WITHDRAW_TIMEOUT_MS = 8000; // consulta lenta não trava nada (roda em segundo plano)
-const WITHDRAW_REFRESH_MS = 60000; // status da rede reconsultado a cada 60 s por rota
+const WITHDRAW_REFRESH_MS = 60000; // rota recalculada a cada 60 s (dado da corretora em cache de 5 min)
 const WITHDRAW_POOL = 6;          // consultas de saque simultâneas
 
 // --- Fase 6.3 ---
@@ -110,9 +115,11 @@ const withdrawCache = new Map(); // chave -> { t, w, cost, busy }
 
 function addWithdraw(rows, tradeUsd, top = WITHDRAW_TOP) {
   if (withdrawCache.size > 3000) withdrawCache.clear();
-  const targets = rows.filter(isSpotSpot).slice(0, top);
+  // Fase 7.2: só as linhas da resposta = as que estão na tela (já filtradas por mercado/corretora/spread)
+  const targets = rows.slice(0, top);
   for (const row of targets) {
-    const key = `${row.symbol}|${row.buy.id}|${row.sell.id}|${tradeUsd}`;
+    const ss = isSpotSpot(row);
+    const key = ss ? `${row.symbol}|${row.buy.id}|${row.sell.id}|${tradeUsd}` : `${row.symbol}|${row.buy.id}|${row.sell.id}|net`;
     let e = withdrawCache.get(key);
     if (!e) { e = { t: 0, w: null, cost: null, busy: false }; withdrawCache.set(key, e); }
     if (!e.busy && Date.now() - e.t > WITHDRAW_REFRESH_MS) {
@@ -123,11 +130,15 @@ function addWithdraw(rows, tradeUsd, top = WITHDRAW_TOP) {
       };
       withdrawPool(async () => {
         try {
-          const w = await withTimeout(bestRoute(args), WITHDRAW_TIMEOUT_MS, 'TIMEOUT');
+          const w = ss
+            ? await withTimeout(bestRoute(args), WITHDRAW_TIMEOUT_MS, 'TIMEOUT')
+            : { status: 'NA', net: await withTimeout(netStatus(args), WITHDRAW_TIMEOUT_MS, 'TIMEOUT') };
           e.w = w;
           e.cost = w.status === 'OK' && isFinite(w.netPct) ? args.spreadNetPct - w.netPct : null;
         } catch (err) {
-          e.w = { status: String(err.message) === 'TIMEOUT' ? 'TIMEOUT' : 'ERRO' };
+          const st = String(err.message) === 'TIMEOUT' ? 'TIMEOUT' : 'ERRO';
+          const msg = st === 'TIMEOUT' ? 'Não foi possível checar: a consulta demorou demais.' : 'Não foi possível checar: a consulta falhou.';
+          e.w = { status: st, net: { buy: { state: 'y', msg }, sell: { state: 'y', msg } } };
           e.cost = null;
         }
         e.t = Date.now();
