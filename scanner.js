@@ -1,4 +1,6 @@
-// scanner.js — FASE 7 (status da rede por ponta: bolinhas verde/amarela/vermelha ao lado de cada corretora)
+// scanner.js — FASE 9: valor alocado (?ticket=) → preço médio de compra/venda pelo book e spread médio
+//   row.depth.vwap (fase6/depth.js). row.netAvg = spread médio − taxas (%); row.netFinal usa o médio quando há book.
+// --- histórico: FASE 7 (status da rede por ponta: bolinhas verde/amarela/vermelha ao lado de cada corretora)
 // Fase 7: saque/status agora consultado em TODAS as linhas Spot x Spot (antes só nas 20 primeiras).
 //         Cada linha recebe row.withdraw.net = { buy:{state,msg}, sell:{state,msg} } (state g/y/r).
 // Fase 7.2: status da rede em TODAS as linhas que vão para a tela (Spot e Futuros) — só nelas, nada além.
@@ -18,6 +20,8 @@ const { getQuotesCached, NAMES } = require('./fase6/exchanges');
 const { findOpportunities } = require('./fase6/opportunities');
 const { bestRoute, netStatus } = require('./fase6/withdraw');
 const { analyze } = require('./fase6/depth');
+const FEES = require('./fase6/fees');
+const taker = (ex, m) => ((FEES[ex] || {})[m === 'spot' ? 'spot' : 'futures'] ?? 0.1) / 100; // decimal
 
 // --- Fase 6.4b: ciclo de cotações ---
 const QUOTES_INTERVAL_MS = 2000;  // intervalo mínimo entre buscas completas. Se aparecer erro 429 (rate limit), suba para 3000-5000
@@ -145,14 +149,15 @@ function addWithdraw(rows, tradeUsd, top = WITHDRAW_TOP) {
         e.busy = false;
       });
     }
-    if (!e.w) { row.withdraw = { status: 'PEND' }; row.netFinal = null; continue; }
+    if (!e.w) { row.withdraw = { status: 'PEND' }; row.netFinal = row.netAvg != null ? row.netAvg : null; continue; }
     if (e.w.status === 'OK' && e.cost != null) {
-      const netPct = +(row.net - e.cost).toFixed(4);
+      const base = row.netAvg != null ? row.netAvg : row.net; // Fase 9: parte do spread médio quando há book
+      const netPct = +(base - e.cost).toFixed(4);
       row.withdraw = { ...e.w, netPct, viavel: netPct > 0, checkedAt: e.t };
       row.netFinal = netPct; // spread após taxas taker E saque
     } else {
       row.withdraw = { ...e.w, checkedAt: e.t };
-      row.netFinal = null;
+      row.netFinal = row.netAvg != null ? row.netAvg : null; // Fase 9
     }
   }
   return rows;
@@ -187,6 +192,8 @@ function addDepth(rows, tradeUsd, tolPct, top = DEPTH_TOP) {
                 buy:  { ex: buy.id,  market: mk(buy.market),  quote: bq },
                 sell: { ex: sell.id, market: mk(sell.market), quote: sq },
                 feePct: fees / 100, // fees vem em % (0.300 = 0,3%)
+                buyFeePct: taker(buy.id, buy.market),   // Fase 9: taxa de cada ponta separada
+                sellFeePct: taker(sell.id, sell.market),
               },
               { ticket: tradeUsd, tol: tolPct / 100, minNetPct: 0 }
             ),
@@ -205,6 +212,12 @@ function addDepth(rows, tradeUsd, tolPct, top = DEPTH_TOP) {
       });
     }
     row.depth = e.depth || { status: 'PEND' };
+    // Fase 9: spread e líquido pelo PREÇO MÉDIO do valor alocado (em %, como gross/net)
+    const v = row.depth.status === 'OK' && row.depth.vwap;
+    if (v && v.spreadPct != null) {
+      row.grossAvg = +(v.spreadPct * 100).toFixed(4);
+      row.netAvg = +(v.netPct * 100).toFixed(4);
+    }
   }
   return rows;
 }
@@ -222,7 +235,7 @@ const toRow = (o) => ({
 
 function commonParams(q) {
   return {
-    tradeUsd: Number(q.ticket) > 0 ? Number(q.ticket) : TRADE_USD_DEFAULT,
+    tradeUsd: Number(q.ticket) > 0 ? Math.min(Number(q.ticket), 10000000) : TRADE_USD_DEFAULT, // Fase 9: valor alocado
     tolPct: Number(q.tol) > 0 ? Math.min(Number(q.tol), 5) : TOL_DEFAULT_PCT,
     mercado: ['spot', 'futures', 'mixed'].includes(q.mercado) ? q.mercado : 'all',
     corretora: String(q.corretora || ''),
@@ -264,6 +277,7 @@ router.get('/opportunities', async (req, res) => {
     addWithdraw(rows, tradeUsd);        // segundo plano (não espera mais)
 
     res.json({
+      fase: 9, // Fase 9: a tela confere se o servidor está com o código novo
       updatedAt: r.at, fx: r.fx, tradeUsd, tolPct,
       timing: {
         quotesMs: snapMs,                                  // duração da última busca completa nas corretoras

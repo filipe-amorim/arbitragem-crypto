@@ -93,6 +93,12 @@
   #tip .m{color:var(--mut);font-size:11px;margin-top:4px}
   .nd-leg{display:inline-flex;align-items:center;gap:4px;margin-right:10px}
   .nd-leg .nd{margin-left:0;cursor:default}
+  /* Fase 9: valor alocado + preço médio */
+  .fld.big input{width:90px;font-weight:600}
+  .fld select{border:0;background-color:transparent;padding:8px 22px 8px 0;background-position:right 2px center;color:var(--txt)}
+  .pm{font-size:12px;color:var(--txt);margin-top:3px}
+  .pm b{font-size:13px}
+  .pm em{font-style:normal;color:var(--mut);font-size:11px}
 </style>
 </head>
 <body>
@@ -111,8 +117,12 @@
       <option value="nored">Rede: sem vermelho</option>
       <option value="green">Rede: só verde</option>
     </select>
+    <label class="fld big" title="Fase 9: quanto você vai alocar na operação. Com esse valor o sistema percorre o book: na compra gasta este valor nos asks e calcula o preço médio; na venda vende a mesma quantidade de moedas nos bids e calcula o preço médio. O spread passa a ser calculado com esses preços médios.">
+      <span>Valor alocado</span><input id="ticket" type="number" step="100" min="1" value="1000">
+      <select id="stable" title="Moeda de cotação (tratadas como 1:1 nesta fase)"><option>USDT</option><option>USDC</option></select>
+    </label>
     <label class="fld" title="Mostra só pares cujo spread bruto (antes das taxas) entre as corretoras é maior ou igual a este valor. Vazio = sem filtro.">
-      <span>Spread bruto ≥</span><input id="gmin" type="number" step="0.5" min="0" value="0"><span>%</span>
+      <span>Spread ≥</span><input id="gmin" type="number" step="0.5" min="0" value="0"><span>%</span>
     </label>
     <div class="tick" id="tick" title="Tempo entre atualizações da tela"><i></i><span>⟳ <b>–</b> s</span></div>
   </div>
@@ -126,7 +136,7 @@
   <table>
     <thead><tr>
       <th>Moeda</th><th>Corretora 1 (comprar)</th><th>Corretora 2 (vender)</th>
-      <th>Spread bruto</th><th>Taxas</th><th>Lucro líquido</th><th>Alertas</th>
+      <th>Spread médio</th><th>Taxas</th><th>Lucro líquido</th><th>Alertas</th>
     </tr></thead>
     <tbody id="rows"></tbody>
   </table>
@@ -136,6 +146,7 @@
 <span class="nd-leg"><i class="nd g"></i>verde = liberado</span><span class="nd-leg"><i class="nd y"></i>amarelo = não conseguiu checar</span><span class="nd-leg"><i class="nd r"></i>vermelho = bloqueado (saque/depósito suspenso)</span>
 Passe o mouse na bolinha para ver o motivo. Status real hoje só nas corretoras com API pública (HTX, KuCoin, Bitget, WhiteBIT, Gate.io, XT.com); as demais ficam amarelas até entrarem as chaves de API. Em pontas de Futuros a bolinha é só referência (a operação não exige transferência). O status é consultado apenas para as linhas que estão na tela.
 <br><b>Book (25 primeiras linhas):</b> sob cada preço, <b>Vol</b> = quantidade de moedas oferecida no melhor preço do order book e <b>≈ $</b> = preço × quantidade, ou seja, quanto dá para negociar em USDT naquele preço. O book é uma foto de ~5 s e pode mudar rápido em moedas ilíquidas. Linhas sem book mostram o volume 24h. Não inclui funding nem câmbio BRL↔USDT. Confirme moeda e rede nas duas corretoras antes de operar.
+<br><b>Fase 9 — Valor alocado:</b> com o valor do topo o sistema percorre o book. <b>PM compra</b> = preço médio gastando esse valor nos asks da corretora 1; <b>PM venda</b> = preço médio vendendo a <i>mesma quantidade de moedas</i> (já sem a taxa da compra) nos bids da corretora 2. O % ao lado do PM é o deslize em relação ao melhor preço. <b>Spread médio</b> = (PM venda − PM compra) ÷ PM compra; embaixo, o spread do topo para comparação. Lucro líquido = spread médio − taxas (− saque, quando conhecido). <b>⚠ preenche só</b> = o book lido não tem liquidez para o valor todo (o PM mostrado é do parcial). Preço médio calculado nas 25 primeiras linhas; as demais mostram o spread do topo. USDT e USDC tratados como 1:1.
 <br><b>⟳ s</b> (ao lado do spread) = de quanto em quanto tempo a tabela recebe preços novos. Bolinha verde até 3 s, amarela até 6 s, vermelha acima. Passe o mouse para ver o detalhe: tempo para buscar as 15 corretoras, idade dos preços e tempo do servidor. Preço e spread atualizam a cada ciclo; status da rede/saque a cada 60 s por rota (dado da corretora renovado a cada 5 min); book a cada ~4 s nas 25 primeiras. Linha com faixa verde = acabou de entrar no filtro.
 <br><b>Rede:</b> <i>sem vermelho</i> esconde as linhas com alguma bolinha vermelha (saque ou depósito suspenso); <i>só verde</i> mostra apenas as linhas com as duas bolinhas verdes. Vale para todas as linhas, inclusive Futuros. A escolha fica salva no navegador.
 <br><b>Corretora:</b> mostra só oportunidades em que a corretora escolhida está na compra ou na venda. <b>Spread bruto ≥ %:</b> diferença entre o preço de venda e o de compra, antes das taxas. Parâmetros fixos (editáveis no topo do script, objeto CFG): ticket de referência US$ 1.000, liquidez mínima US$ 50 mil em 24h nas duas pontas, tolerância do book 0,5%.</footer>
@@ -144,6 +155,8 @@ Passe o mouse na bolinha para ver o motivo. Status real hoje só nas corretoras 
 const REFRESH_MS = 1000; // 6.4b: intervalo entre pedidos (o servidor responde na hora com a última foto)
 // 6.4: parâmetros que saíram da tela (valores de antes). Ajuste aqui se precisar.
 const CFG = { ticket: 1000, minvol: 50000, tol: 0.5 };
+// Fase 9: valor alocado (salvo no navegador)
+const ticketVal = () => { const v = parseFloat(String($('ticket').value).replace(',', '.')); return isFinite(v) && v > 0 ? v : CFG.ticket; };
 let data = null, selectedBuilt = false;
 let ctrl = null;   // requisição em andamento (cancelada quando o filtro muda)
 let timer = null;  // próxima atualização automática
@@ -168,7 +181,9 @@ const qLabel = (q) => (q === 'USDT(BRL)' ? 'BRL→USDT' : q || '?');
 const rowKey = (r) => `${r.symbol}|${r.buy.id}${r.buy.market}|${r.sell.id}${r.sell.market}`;
 const isSpotSpot = (r) => r.buy.market === 'spot' && r.sell.market === 'spot';
 const wOk = (r) => r.withdraw && r.withdraw.status === 'OK';
-const finalNet = (r) => (r.netFinal != null ? r.netFinal : r.net);
+const finalNet = (r) => (r.netFinal != null ? r.netFinal : r.netAvg != null ? r.netAvg : r.net); // Fase 9: médio > topo
+const grossShown = (r) => (r.grossAvg != null ? r.grossAvg : r.gross);
+const hasAvg = (r) => r.grossAvg != null;
 const depthOk = (r) => r.depth && r.depth.status === 'OK';
 
 function pairLabel(r) {
@@ -193,10 +208,20 @@ function bookLines(r, side) {
   if (d.status !== 'OK') {
     return `<div class="sub">Vol 24h: ${fmtU(ex.vol)}</div><div class="dp w" title="${esc(d.msg || '')}">book n/d: ${esc((d.msg || '').slice(0, 70))}</div>`;
   }
-  const s = d[side];
-  return `<div class="dp">Vol: ${fmtQ(s.topQty)} ${esc(r.symbol)}</div>
-    <div class="dp"><b>≈ ${fmtU(s.topUsdt)}</b> USDT neste preço</div>` +
-    (s.complete ? '' : `<div class="dp w" title="O book não tem liquidez para o ticket informado">ticket não completa</div>`);
+  const s = d[side], v = d.vwap;
+  const top = `<div class="dp">Vol: ${fmtQ(s.topQty)} ${esc(r.symbol)} · <b>≈ ${fmtU(s.topUsdt)}</b> no topo</div>`;
+  if (!v) return top;
+  // Fase 9: preço médio para o valor alocado
+  const avg = side === 'buy' ? v.buyAvg : v.sellAvg;
+  const slip = side === 'buy' ? v.slipBuyPct : v.slipSellPct;
+  const ok = side === 'buy' ? v.buyComplete : v.sellComplete;
+  const lbl = side === 'buy' ? 'PM compra' : 'PM venda';
+  const qtyTxt = side === 'buy' ? `${fmtQ(v.qtyBought)} ${esc(r.symbol)}` : `${fmtQ(v.sellQty)} ${esc(r.symbol)}`;
+  const warn = ok ? '' : side === 'buy'
+    ? `<div class="dp w" title="O book (${v.buyLevels} níveis lidos) só tem ${fmtU(v.buyBookUsdt)} à venda">⚠ preenche só ${fmtU(v.buyUsdt)}</div>`
+    : `<div class="dp w" title="O book (${v.sellLevels} níveis lidos) só absorve ${fmtQ(v.sellQty)} de ${fmtQ(v.qtyToSell)} ${esc(r.symbol)}">⚠ vende só ${fmtQ(v.sellQty)} de ${fmtQ(v.qtyToSell)}</div>`;
+  return `<div class="pm" title="Preço médio para ${esc(curLabel())} ${ticketVal().toLocaleString('pt-BR')} (${qtyTxt})">${lbl}: <b>${fp(avg)}</b> <em>${slip == null ? '' : (side === 'buy' ? '+' : '−') + (slip * 100).toFixed(2) + '%'}</em></div>` +
+    top + warn;
 }
 
 // Fase 7: bolinha de status da rede em cada ponta (substitui a coluna "Status da rede").
@@ -262,8 +287,19 @@ function netCell(r) {
   if (isSpotSpot(r) && r.withdraw) {
     sub = wOk(r) ? `<div class="sub">sem saque ${pct(r.net)}</div>` : r.withdraw.status === 'PEND' ? '<div class="sub">verificando saque…</div>' : `<div class="sub">saque não incluído</div>`;
   }
+  const pv = r.depth && r.depth.vwap && r.depth.vwap.profitUsdt;
+  if (hasAvg(r) && pv != null) sub += `<div class="sub">≈ ${pv >= 0 ? '+' : '−'}$${Math.abs(pv).toFixed(2)} (taxas, sem saque)</div>`;
   return `<span class="pill ${v >= 0 ? 'pos' : 'neg'}">${pct(v)}</span>${sub}`;
 }
+// Fase 9: spread pelo preço médio; o do topo do book fica embaixo para comparação
+function spreadCell(r) {
+  const g = grossShown(r);
+  const sub = hasAvg(r) ? `<div class="sub">topo ${pct(r.gross)}</div>`
+    : `<div class="sub" title="Sem book para esta linha: spread do melhor preço">topo do book</div>`;
+  const inc = r.depth && r.depth.vwap && !r.depth.vwap.complete ? '<div class="dp w">⚠ parcial</div>' : '';
+  return `<span class="pill ${g >= 0 ? 'pos' : 'neg'}">${pct(g)}</span>${sub}${inc}`;
+}
+const curLabel = () => $('stable').value;
 
 function depthDetail(r) {
   const d = r.depth;
@@ -274,7 +310,13 @@ function depthDetail(r) {
   const line = (lbl, ex, s) =>
     `<li>${lbl} ${esc(ex.ex)}: topo ${fp(s.topPrice)} (${fmtQ(s.topQty)} ${esc(r.symbol)} ≈ ${fmtU(s.topUsdt)}) · preço médio p/ $${t}: <b>${fp(s.avg)}</b> · ${s.complete ? 'ticket completo' : '<span class="bad">ticket NÃO completa</span>'}</li>`;
   const a = d.arb || {};
-  return '<div class="h">Profundidade do book</div><ul>' +
+  const v = d.vwap;
+  const cur = curLabel();
+  const vw = !v ? '' : '<div class="h">Preço médio para o valor alocado (Fase 9)</div><ul>' +
+    `<li>Compra ${esc(r.buy.ex)}: gasta ${fmtU(v.buyUsdt)} ${cur} → ${fmtQ(v.qtyBought)} ${esc(r.symbol)} · PM <b>${fp(v.buyAvg)}</b> (topo ${fp(d.buy.topPrice)}, deslize ${v.slipBuyPct == null ? 'n/d' : '+' + (v.slipBuyPct * 100).toFixed(3) + '%'})${v.buyComplete ? '' : ' · <span class="bad">book insuficiente</span>'}</li>` +
+    `<li>Venda ${esc(r.sell.ex)}: vende ${fmtQ(v.sellQty)} de ${fmtQ(v.qtyToSell)} ${esc(r.symbol)} (já sem a taxa da compra) → ${fmtU(v.sellUsdt)} · PM <b>${fp(v.sellAvg)}</b> (topo ${fp(d.sell.topPrice)}, deslize ${v.slipSellPct == null ? 'n/d' : '−' + (v.slipSellPct * 100).toFixed(3) + '%'})${v.sellComplete ? '' : ' · <span class="bad">book insuficiente</span>'}</li>` +
+    `<li>Spread médio: <b>${v.spreadPct == null ? 'n/d' : pct(v.spreadPct * 100)}</b> · líquido (−taxas): <b>${v.netPct == null ? 'n/d' : pct(v.netPct * 100)}</b> · lucro ≈ <b>$${v.profitUsdt == null ? 'n/d' : v.profitUsdt.toFixed(2)}</b> (sem saque)</li></ul>`;
+  return vw + '<div class="h">Profundidade do book</div><ul>' +
     line('Compra', r.buy, d.buy) + line('Venda', r.sell, d.sell) +
     `<li>Spread real do ticket $${t} (bruto, sem taxas): <b>${d.realSpreadPct == null ? 'n/d' : pct(d.realSpreadPct * 100)}</b></li>` +
     `<li>Ticket máximo com lucro líquido: <b>${fmtU(a.maxUsdt)}</b>` +
@@ -327,7 +369,7 @@ function redeOk(r, modo) {
 function applyFilters(rows) {
   const f = filters();
   return rows.filter((r) => redeOk(r, f.rede) &&
-    (f.gmin == null || r.gross >= f.gmin) &&
+    (f.gmin == null || grossShown(r) >= f.gmin) &&
     (!f.corretora || r.buy.id === f.corretora || r.sell.id === f.corretora) &&
     (f.mercado === 'all' || (f.mercado === 'mixed' ? r.buy.market !== r.sell.market
       : r.buy.market === f.mercado && r.sell.market === f.mercado)));
@@ -336,7 +378,9 @@ function applyFilters(rows) {
 function render() {
   if (!data) return;
   buildCorretoras();
-  const rows = applyFilters(data.rows);
+  // Fase 9: ordena pelo lucro líquido calculado com o preço médio (quando houver book)
+  const rows = applyFilters(data.rows).map((r, i) => [r, i])
+    .sort((a, b) => finalNet(b[0]) - finalNet(a[0]) || a[1] - b[1]).map((x) => x[0]);
 
   $('chips').innerHTML = (data.exchanges || [])
     .map((e) => `<span class="chip ${e.state}" title="${e.state === 'ok' ? 'ok' : e.state === 'warn' ? 'um dos mercados falhou' : 'indisponível'}">${esc(e.name)}</span>`).join('') +
@@ -359,7 +403,7 @@ function render() {
           <div class="price">${fmtP(r.buy.price)}</div>${bookLines(r, 'buy')}</td>
       <td><div class="ex">${esc(r.sell.ex)}${netDot(r, 'sell')}<span class="mk">(${mk(r.sell.market)})</span><span class="tag sell">SELL</span></div>
           <div class="price">${fmtP(r.sell.price)}</div>${bookLines(r, 'sell')}</td>
-      <td><span class="pill ${r.gross >= 0 ? 'pos' : 'neg'}">${pct(r.gross)}</span></td>
+      <td>${spreadCell(r)}</td>
       <td class="mut">${r.fees.toFixed(3)}%</td>
       <td>${netCell(r)}</td>
       <td>${nAl ? `<span class="alert">⚠ ${nAl} ${open ? '▲' : '▼'}</span>` : ''}</td>
@@ -399,7 +443,7 @@ async function load() {
   try {
     const p = new URLSearchParams({
       gmin: f.gmin == null ? '' : String(f.gmin),
-      minvol: CFG.minvol, ticket: CFG.ticket, tol: CFG.tol,
+      minvol: CFG.minvol, ticket: ticketVal(), tol: CFG.tol,
       mercado: f.mercado, corretora: f.corretora, semvol: '0',
     });
     const r = await fetch('/api/opportunities?' + p, { signal: c.signal });
@@ -408,6 +452,8 @@ async function load() {
     if (j.error) throw new Error(j.error);
     data = j;
     $('errbar').style.display = 'none';
+    // Fase 9: servidor antigo ainda rodando (a página é nova, mas o cálculo não)
+    if (j.fase !== 9) { $('errbar').textContent = '⚠ O servidor está rodando o código ANTIGO: o preço médio não é calculado. No terminal aperte Ctrl+C e rode npm start de novo.'; $('errbar').style.display = 'block'; }
     render();
     flashOff = false;
     renderTick();
@@ -433,6 +479,10 @@ function onFilter(delay) {
   timer = setTimeout(load, delay);
 }
 $('gmin').addEventListener('input', () => onFilter(400));
+// Fase 9: valor alocado e moeda — salvos no navegador; recalcula 500 ms após parar de digitar
+try { const v = localStorage.getItem('valorAlocado'); if (v) $('ticket').value = v; const c = localStorage.getItem('stable'); if (c) $('stable').value = c; } catch (e) {}
+$('ticket').addEventListener('input', () => { try { localStorage.setItem('valorAlocado', $('ticket').value); } catch (e) {} onFilter(500); });
+$('stable').addEventListener('change', () => { try { localStorage.setItem('stable', $('stable').value); } catch (e) {} render(); });
 ['mercado', 'corretora'].forEach((id) => $(id).addEventListener('change', () => onFilter(0)));
 // rede: filtro local, não precisa ir ao servidor — redesenha na hora e lembra a escolha
 try { const v = localStorage.getItem('filtroRede'); if (v) $('rede').value = v; } catch (e) {}

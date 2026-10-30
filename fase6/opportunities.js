@@ -1,11 +1,12 @@
 'use strict';
-// fase6/opportunities.js — FASE 6.4
+// fase6/opportunities.js — FASE 6.4 (+ Fase 9.1: pares com tokens diferentes bloqueados via fase6/tokens.js)
 // Mudanças em relação à 6.3:
 //  - buy/sell agora levam `quote` e `quality` (antes o scanner lia o.buy.quote, que vinha undefined:
 //    o par aparecia como "/?" e linhas em BRL entravam na fila do book como se fossem USDT).
 //  - alertas extraídos para buildAlerts() (reaproveitado na visão por moeda).
 //  - nova função pairsForBase(): TODAS as combinações compra/venda de uma moeda (visão por moeda).
 const FEES = require('./fees');
+const { sameToken } = require('./tokens'); // Fase 9.1: ticker igual, token diferente
 
 const takerPct = (ex, mkt) => (FEES[ex] && FEES[ex][mkt] != null ? FEES[ex][mkt] : 0.1);
 const SKIP_BASES = new Set(['USDT', 'USDC', 'USD', 'BRL']); // referências de câmbio, não são ativos de arbitragem
@@ -76,6 +77,7 @@ function findOpportunities(quotes, opts = {}) {
     for (const buy of venues) {
       for (const sell of venues) {
         if (buy.exchange === sell.exchange && buy.market === sell.market) continue;
+        if (!sameToken(base, buy.exchange, sell.exchange)) continue; // Fase 9.1
         const type = buy.market === sell.market ? buy.market : 'mixed';
         if (mercado !== 'all' && type !== mercado) continue;
         if (corretora && buy.exchange !== corretora && sell.exchange !== corretora) continue;
@@ -110,6 +112,7 @@ function pairsForBase(quotes, base, opts = {}) {
   for (const buy of venues) {
     for (const sell of venues) {
       if (buy.exchange === sell.exchange && buy.market === sell.market) continue;
+      if (!sameToken(B, buy.exchange, sell.exchange)) continue; // Fase 9.1
       const type = buy.market === sell.market ? buy.market : 'mixed';
       if (mercado !== 'all' && type !== mercado) continue;
       if (corretora && buy.exchange !== corretora && sell.exchange !== corretora) continue;

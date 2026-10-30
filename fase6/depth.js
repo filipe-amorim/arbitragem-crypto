@@ -1,4 +1,5 @@
 // fase6/depth.js — Fase 6.3: profundidade do book (Node 18+, usa fetch nativo)
+// Fase 9: analyze() devolve `vwap` = preço médio de compra/venda para o valor alocado e spread médio.
 // Tudo normalizado para níveis [preço, quantidade_em_MOEDA]; bids em ordem decrescente, asks crescente.
 
 const TTL_MS = 5000;
@@ -163,6 +164,17 @@ function fill(levels, ticket) {
   return { filled: spent, avg: qty ? spent / qty : null, complete: left <= 1e-9 };
 }
 
+// Fase 9: vende uma QUANTIDADE de moedas (não um valor em USDT) — anda nos bids até vender `qty`
+function fillQty(levels, qty) {
+  let left = qty, got = 0, sold = 0;
+  for (const [p, q] of levels) {
+    const take = Math.min(left, q);
+    got += take * p; sold += take; left -= take;
+    if (left <= 1e-12) break;
+  }
+  return { qty: sold, revenue: got, avg: sold ? got / sold : null, complete: left <= Math.max(1e-12, qty * 1e-9) };
+}
+
 // ticket máximo em que o arbitrador ainda lucra: anda nos dois books ao mesmo tempo
 function arbDepth(asks, bids, feePct, minNetPct = 0) {
   let i = 0, j = 0, aRem = asks[0]?.[1] ?? 0, bRem = bids[0]?.[1] ?? 0;
@@ -204,11 +216,41 @@ async function analyze(opp, opts = {}) {
     ...capacity(sb.bids, tol, 'bid'), ...fill(sb.bids, ticket),
   };
   const arb = arbDepth(bb.asks, sb.bids, opp.feePct, minNetPct);
+
+  // ---------- Fase 9: preço médio pelo valor alocado ----------
+  // 1) COMPRA: gasta `ticket` USDT/USDC nos asks (do menor preço para o maior) → qtd comprada e preço médio.
+  // 2) Desconta a taxa taker da compra (cobrada na moeda) → quantidade que sobra para vender.
+  // 3) VENDA: vende ESSA quantidade nos bids (do maior preço para o menor) → receita e preço médio.
+  // 4) Spread médio % = (PM venda − PM compra) / PM compra. Líquido = spread médio − taxas taker (compra + venda).
+  const buyFee = opp.buyFeePct ?? opp.feePct / 2;
+  const sellFee = opp.sellFeePct ?? opp.feePct / 2;
+  const bf = fill(bb.asks, ticket);
+  const qtyBought = bf.avg ? bf.filled / bf.avg : 0;
+  const qtyToSell = qtyBought * (1 - buyFee);
+  const sf = fillQty(sb.bids, qtyToSell);
+  const spreadPct = bf.avg && sf.avg ? (sf.avg - bf.avg) / bf.avg : null;
+  const received = sf.revenue * (1 - sellFee);
+  // se a venda não completa, o lucro só vale para a parte vendida (proporcional ao custo dela)
+  const costSold = qtyToSell ? bf.filled * (sf.qty / qtyToSell) : 0;
+  const vwap = {
+    ticket,
+    buyAvg: bf.avg, buyUsdt: bf.filled, buyComplete: bf.complete, qtyBought,
+    buyLevels: bb.asks.length, buyBookUsdt: bb.asks.reduce((a, [p, q]) => a + p * q, 0),
+    sellAvg: sf.avg, sellQty: sf.qty, sellUsdt: sf.revenue, sellComplete: sf.complete, qtyToSell,
+    sellLevels: sb.bids.length, sellBookUsdt: sb.bids.reduce((a, [p, q]) => a + p * q, 0),
+    complete: bf.complete && sf.complete,
+    spreadPct,                                                        // decimal (0.012 = 1,2%)
+    netPct: spreadPct == null ? null : spreadPct - buyFee - sellFee,  // decimal, sem saque
+    profitUsdt: costSold ? received - costSold : null,                // USDT, sem saque
+    slipBuyPct: bf.avg && bb.asks[0] ? (bf.avg - bb.asks[0][0]) / bb.asks[0][0] : null,
+    slipSellPct: sf.avg && sb.bids[0] ? (sb.bids[0][0] - sf.avg) / sb.bids[0][0] : null,
+  };
+
   return {
-    buy: buySide, sell: sellSide, arb,
+    buy: buySide, sell: sellSide, arb, vwap,
     maxExecUsdt: Math.min(buySide.usdt, sellSide.usdt), // teto por liquidez nas duas pontas dentro da tolerância
     realSpreadPct: buySide.avg && sellSide.avg ? (sellSide.avg - buySide.avg) / buySide.avg : null, // para o ticket
   };
 }
 
-module.exports = { analyze, getBook, capacity, fill, arbDepth };
+module.exports = { analyze, getBook, capacity, fill, fillQty, arbDepth };
