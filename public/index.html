@@ -99,6 +99,21 @@
   .pm{font-size:12px;color:var(--txt);margin-top:3px}
   .pm b{font-size:13px}
   .pm em{font-style:normal;color:var(--mut);font-size:11px}
+  /* Fase 9.2: identificação visual Spot x Futuros (substitui o "(S)/(F)") */
+  :root{--spot:#4aa8ff;--spotbg:#0d2238;--spotln:#1d4a75;--fut:#b07cff;--futbg:#22163a;--futln:#4a2f7a}
+  .mkt{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:800;letter-spacing:.8px;padding:2px 7px;
+       border-radius:5px;margin-left:8px;vertical-align:middle;border:1px solid}
+  .mkt.s{background:var(--spotbg);color:var(--spot);border-color:var(--spotln)}
+  .mkt.f{background:var(--futbg);color:var(--fut);border-color:var(--futln)}
+  .op{display:inline-flex;align-items:center;gap:5px;margin-top:6px;font-size:10px;font-weight:800;letter-spacing:.6px;
+      padding:3px 7px;border-radius:6px;background:#141418;border:1px solid var(--line)}
+  .op .s{color:var(--spot)} .op .f{color:var(--fut)} .op .ar{color:var(--mut)}
+  tr.r td:first-child{border-left:4px solid transparent}
+  tr.r.t-ss td:first-child{border-left-color:var(--spot)}
+  tr.r.t-ff td:first-child{border-left-color:var(--fut)}
+  tr.r.t-sf td:first-child{border-left-color:var(--spot);border-image:linear-gradient(var(--spot) 50%,var(--fut) 50%) 1}
+  .mk-leg{display:inline-flex;align-items:center;margin-right:12px}
+  .mk-leg .mkt{margin-left:0;margin-right:5px}
 </style>
 </head>
 <body>
@@ -109,7 +124,7 @@
       <option value="all">Todos os mercados</option>
       <option value="spot">Spot x Spot</option>
       <option value="futures">Futuros x Futuros</option>
-      <option value="mixed">Spot x Futuros</option>
+      <option value="mixed">Spot → Futuros</option>
     </select>
     <select id="corretora" title="Corretora em uma das pontas"><option value="">Todas as corretoras</option></select>
     <select id="rede" title="Filtro pelo status da rede (bolinhas).">
@@ -141,7 +156,8 @@
     <tbody id="rows"></tbody>
   </table>
 </div>
-<footer>(S) = Spot, (F) = Futuros. Taxas = taker compra + taxa taker venda (confira em fase6/fees.js). O <b>lucro líquido</b> já desconta o saque quando ele é conhecido (Spot x Spot), sobre o ticket informado; o detalhe do saque e do ticket máximo com lucro aparece ao clicar na linha.
+<footer><span class="mk-leg"><span class="mkt s">SPOT</span>mercado à vista (moeda real)</span><span class="mk-leg"><span class="mkt f">FUTUROS</span>perpétuo (contrato com margem, permite short)</span>Faixa colorida à esquerda da linha: azul = Spot→Spot, roxo = Futuros→Futuros, azul/roxo = Spot→Futuros.
+<b>Futuros→Spot não aparece:</b> comprar no futuro não entrega a moeda, então não há o que vender no spot.<br> Taxas = taker compra + taxa taker venda (confira em fase6/fees.js). O <b>lucro líquido</b> já desconta o saque quando ele é conhecido (Spot x Spot), sobre o ticket informado; o detalhe do saque e do ticket máximo com lucro aparece ao clicar na linha.
 <br><b>Bolinha ao lado da corretora (todas as linhas da tela)</b> = status da rede. Na <b>compra</b>: dá para sacar a moeda? Na <b>venda</b>: dá para depositar numa rede compatível?
 <span class="nd-leg"><i class="nd g"></i>verde = liberado</span><span class="nd-leg"><i class="nd y"></i>amarelo = não conseguiu checar</span><span class="nd-leg"><i class="nd r"></i>vermelho = bloqueado (saque/depósito suspenso)</span>
 Passe o mouse na bolinha para ver o motivo. Status real hoje só nas corretoras com API pública (HTX, KuCoin, Bitget, WhiteBIT, Gate.io, XT.com); as demais ficam amarelas até entrarem as chaves de API. Em pontas de Futuros a bolinha é só referência (a operação não exige transferência). O status é consultado apenas para as linhas que estão na tela.
@@ -174,7 +190,16 @@ const fmtU = (n) => n == null ? 'n/d' : n >= 1e9 ? '$'+(n/1e9).toFixed(2)+'B' : 
 // quantidade de moedas (sem cifrão)
 const fmtQ = (n) => n == null ? 'n/d' : n >= 1e9 ? (n/1e9).toFixed(2)+'B' : n >= 1e6 ? (n/1e6).toFixed(2)+'M' : n >= 1e3 ? (n/1e3).toFixed(1)+'K' : n.toLocaleString('en-US',{maximumFractionDigits:2});
 const pct = (n) => (n >= 0 ? '+' : '') + n.toFixed(2) + '%';
-const mk = (m) => m === 'spot' ? 'S' : 'F';
+// Fase 9.2: selo de mercado bem visível (azul = SPOT, roxo = FUTUROS perpétuo)
+const mkBadge = (m) => m === 'spot'
+  ? '<span class="mkt s" title="Mercado à vista: compra/venda da moeda real">SPOT</span>'
+  : '<span class="mkt f" title="Futuros perpétuos: contrato com margem em USDT, sem ter a moeda (permite short)">FUTUROS</span>';
+const opCls = (r) => r.buy.market === 'spot' && r.sell.market === 'spot' ? 't-ss'
+  : r.buy.market !== 'spot' && r.sell.market !== 'spot' ? 't-ff' : 't-sf';
+const opTag = (r) => {
+  const n = (m) => m === 'spot' ? '<span class="s">SPOT</span>' : '<span class="f">FUT</span>';
+  return `<div class="op" title="Tipo de operação: mercado da compra → mercado da venda">${n(r.buy.market)}<span class="ar">→</span>${n(r.sell.market)}</div>`;
+};
 
 // 'USDT(BRL)' = cotado em BRL e convertido para USDT
 const qLabel = (q) => (q === 'USDT(BRL)' ? 'BRL→USDT' : q || '?');
@@ -366,9 +391,11 @@ function redeOk(r, modo) {
   const st = [netInfo(r, 'buy'), netInfo(r, 'sell')].map((i) => i && i.state);
   return modo === 'nored' ? !st.includes('r') : st.every((x) => x === 'g');
 }
+// Fase 9.3: Futuros → Spot não existe na prática (comprar futuro não entrega moeda para vender no spot)
+const opValida = (r) => !(r.buy.market !== 'spot' && r.sell.market === 'spot');
 function applyFilters(rows) {
   const f = filters();
-  return rows.filter((r) => redeOk(r, f.rede) &&
+  return rows.filter((r) => opValida(r) && redeOk(r, f.rede) &&
     (f.gmin == null || grossShown(r) >= f.gmin) &&
     (!f.corretora || r.buy.id === f.corretora || r.sell.id === f.corretora) &&
     (f.mercado === 'all' || (f.mercado === 'mixed' ? r.buy.market !== r.sell.market
@@ -397,11 +424,11 @@ function render() {
     const isNew = !flashOff && prevKeys && !prevKeys.has(k);
     const nAl = r.alerts ? r.alerts.length : 0;
     return `
-    <tr class="r${isNew ? ' novo' : ''}" data-k="${esc(k)}">
-      <td><span class="rank">${i + 1}</span><span class="coin">${esc(r.symbol)}<small>${esc(pairLabel(r))}</small></span></td>
-      <td><div class="ex">${esc(r.buy.ex)}${netDot(r, 'buy')}<span class="mk">(${mk(r.buy.market)})</span><span class="tag buy">BUY</span></div>
+    <tr class="r ${opCls(r)}${isNew ? ' novo' : ''}" data-k="${esc(k)}">
+      <td><span class="rank">${i + 1}</span><span class="coin">${esc(r.symbol)}<small>${esc(pairLabel(r))}</small></span><br>${opTag(r)}</td>
+      <td><div class="ex">${esc(r.buy.ex)}${netDot(r, 'buy')}${mkBadge(r.buy.market)}<span class="tag buy">BUY</span></div>
           <div class="price">${fmtP(r.buy.price)}</div>${bookLines(r, 'buy')}</td>
-      <td><div class="ex">${esc(r.sell.ex)}${netDot(r, 'sell')}<span class="mk">(${mk(r.sell.market)})</span><span class="tag sell">SELL</span></div>
+      <td><div class="ex">${esc(r.sell.ex)}${netDot(r, 'sell')}${mkBadge(r.sell.market)}<span class="tag sell">SELL</span></div>
           <div class="price">${fmtP(r.sell.price)}</div>${bookLines(r, 'sell')}</td>
       <td>${spreadCell(r)}</td>
       <td class="mut">${r.fees.toFixed(3)}%</td>

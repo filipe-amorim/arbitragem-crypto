@@ -14,7 +14,7 @@ const validQuote = (q) => q && Number(q.ask) > 0 && Number(q.bid) > 0;
 
 function buildAlerts(buy, sell, suspicious) {
   const alerts = [];
-  if (sell.market === 'spot') alerts.push('venda no spot exige ter o ativo em estoque');
+  if (sell.market === 'spot') alerts.push('venda no spot: só depois de receber a moeda comprada no spot (transferência) ou com estoque já na corretora');
   if (buy.market === 'spot' && sell.market === 'spot' && buy.exchange !== sell.exchange) alerts.push('exige transferência (taxa de rede + tempo)');
   if (buy.market === 'futures' || sell.market === 'futures') alerts.push('futuros: considerar funding e margem');
   if (buy.quality === 'last' || sell.quality === 'last') alerts.push('preço last (sem bid/ask)');
@@ -78,6 +78,7 @@ function findOpportunities(quotes, opts = {}) {
       for (const sell of venues) {
         if (buy.exchange === sell.exchange && buy.market === sell.market) continue;
         if (!sameToken(base, buy.exchange, sell.exchange)) continue; // Fase 9.1
+        if (buy.market !== 'spot' && sell.market === 'spot') continue; // Fase 9.3: comprar futuro não entrega moeda → não dá para vender no spot
         const type = buy.market === sell.market ? buy.market : 'mixed';
         if (mercado !== 'all' && type !== mercado) continue;
         if (corretora && buy.exchange !== corretora && sell.exchange !== corretora) continue;
@@ -113,6 +114,7 @@ function pairsForBase(quotes, base, opts = {}) {
     for (const sell of venues) {
       if (buy.exchange === sell.exchange && buy.market === sell.market) continue;
       if (!sameToken(B, buy.exchange, sell.exchange)) continue; // Fase 9.1
+      if (buy.market !== 'spot' && sell.market === 'spot') continue; // Fase 9.3: Futuros → Spot bloqueado
       const type = buy.market === sell.market ? buy.market : 'mixed';
       if (mercado !== 'all' && type !== mercado) continue;
       if (corretora && buy.exchange !== corretora && sell.exchange !== corretora) continue;
